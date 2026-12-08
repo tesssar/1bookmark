@@ -32,3 +32,37 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# macOS
+.DS_Store
+
+# --- 1bookmark: 公开仓库红线，绝不提交 ---
+# 运行时数据目录（数据库、备份、favicon 缓存全部在里面）
+/data/
+data/
+
+# SQLite 数据库及其 WAL/SHM 附属文件
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# 导出备份
+backups/
+*.html.bak
+
+# favicon 缓存
+/favicons/
+favicon-cache/
+
+# 本地验证用的书签样本（可能含私人书签）
+/testdata/*.html
+!/testdata/README.md
+
+# 任何本地覆盖配置与凭证
+.env.*
+*.local
+*.pem
+*.key
+secrets/

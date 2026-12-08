@@ -229,8 +229,10 @@ func TestSoftDeleteSubtree(t *testing.T) {
 		t.Fatalf("子树里的书签应一并软删除, 仍能搜到 %+v", hits)
 	}
 
-	if err := s.SoftDeleteFolder(ctx, bar.UID); err == nil {
-		t.Fatalf("重复删除应返回 ErrNotFound")
+	// 删除是幂等的：已经删掉的再删一次不报错，也不重复计数。
+	// 管理界面批量删除时，别的标签页刚删掉的项不应该让整批失败。
+	if n, err := s.Delete(ctx, []string{bar.UID}); err != nil || n != 0 {
+		t.Fatalf("重复删除应返回 0 条且不报错，实际 n=%d err=%v", n, err)
 	}
 }
 

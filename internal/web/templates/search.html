@@ -7,12 +7,12 @@
     <ul class="hits">
       {{range .Hits}}
       <li>
-        <a class="hit" href="{{.URL}}" target="_blank" rel="noreferrer noopener">
+        <a class="hit glass" href="{{.URL}}" target="_blank" rel="noreferrer noopener">
           <span class="icon letter c{{.Color}} small">{{.Initial}}</span>
           <span class="meta">
             <span class="title">{{.Title}}</span>
             <span class="url">{{.URL}}</span>
-            {{if .Path}}<span class="path">{{.Path}}</span>{{end}}
+            {{if .Path}}<span class="path">位于 {{.Path}}</span>{{end}}
           </span>
         </a>
       </li>

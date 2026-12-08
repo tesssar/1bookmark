@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	_ "time/tzdata" // 镜像里没有 tzdata，内嵌一份，保证时区能解析
 
 	"github.com/tesssar/1bookmark/internal/store"
 	"github.com/tesssar/1bookmark/internal/web"
@@ -34,6 +35,13 @@ func main() {
 func run() error {
 	addr := env("1BOOKMARK_ADDR", ":8080")
 	dataDir := env("1BOOKMARK_DATA", "/data")
+
+	// 备份文件名与页面上的时间都用本地时区。容器里 TZ 常常是空的，默认按上海时间。
+	if loc, err := time.LoadLocation(env("TZ", "Asia/Shanghai")); err == nil {
+		time.Local = loc
+	} else {
+		log.Printf("时区 %q 解析失败，沿用系统默认: %v", env("TZ", "Asia/Shanghai"), err)
+	}
 
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return fmt.Errorf("创建数据目录 %s: %w", dataDir, err)

@@ -1,0 +1,64 @@
+{{template "head" .}}
+{{template "topbar" .}}
+<main class="page">
+  <h1 class="page-title">设置</h1>
+  {{if .Message}}<p class="flash glass">{{.Message}}</p>{{end}}
+
+  <section class="card glass">
+    <h2>书签</h2>
+    <p class="hint">当前 {{.Stats.Folders}} 个文件夹、{{.Stats.Links}} 条书签。{{if .LastImport}}上次导入：{{.LastImport}}。{{end}}</p>
+    <div class="rows">
+      <a class="row" href="/export">
+        <span class="row-main">导出书签<small>下载当前全部书签，浏览器可直接导入</small></span>
+        <span class="chev">&#8250;</span>
+      </a>
+      <a class="row" href="/manage">
+        <span class="row-main">管理书签<small>重命名、排序、新建、移动、删除</small></span>
+        <span class="chev">&#8250;</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="card glass">
+    <h2>导入书签</h2>
+    <p>在浏览器里用「导出书签」生成 HTML 文件，然后上传。文件夹层级和原始顺序会原样保留。</p>
+    {{if or .Stats.Folders .Stats.Links}}
+    <p class="warn">再次导入会<strong>清空并覆盖</strong>现有数据，覆盖前会自动生成一份备份供你下载。</p>
+    {{else}}
+    <p class="hint">当前还没有任何书签，可以直接导入。</p>
+    {{end}}
+    <form class="upload" method="post" action="/import" enctype="multipart/form-data">
+      <input type="file" name="file" accept=".html,.htm,text/html" required>
+      <button type="submit">上传并导入</button>
+    </form>
+
+    <form class="stack" method="post" action="/settings/import-options">
+      <label for="skip_names">导入时忽略这些顶层文件夹</label>
+      <input type="text" id="skip_names" name="skip_names" value="{{.SkipNames}}" placeholder="收藏夹栏">
+      <p class="hint">多个名字用逗号分隔。Edge 导出的文件最外层会套一层「收藏夹栏」，命中的文件夹会被拆掉，里面的内容直接放到根层。</p>
+      <button type="submit" class="ghost">保存导入选项</button>
+    </form>
+  </section>
+
+  <section class="card glass">
+    <h2>背景</h2>
+    <form class="swatches" method="post" action="/settings/background/preset">
+      {{range .Presets}}
+      <button type="submit" name="preset" value="{{.Key}}" class="swatch sw-{{.Key}}{{if eq .Key $.BackgroundPreset}} on{{end}}" aria-label="{{.Name}}背景">
+        <span>{{.Name}}</span>
+      </button>
+      {{end}}
+    </form>
+    {{if .HasImage}}<p class="hint">当前正在使用自定义图片，选一个预设即可换回渐变。</p>{{end}}
+    <form class="upload" method="post" action="/settings/background" enctype="multipart/form-data">
+      <input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" required>
+      <button type="submit" class="ghost">上传背景图</button>
+    </form>
+    {{if .HasImage}}
+    <form method="post" action="/settings/background/clear">
+      <button type="submit" class="ghost">恢复默认背景</button>
+    </form>
+    {{end}}
+  </section>
+</main>
+{{template "foot" .}}

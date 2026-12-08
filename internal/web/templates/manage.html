@@ -1,0 +1,59 @@
+{{template "head" .}}
+{{template "topbar" .}}
+<main class="wall manage" id="manage" data-parent="{{.ManageParent}}">
+  <div class="manage-head">
+    <p class="count">点图标右上角的圆圈选择，可多选；拖动图标可以排序。</p>
+    <a class="btn ghost done" href="{{if .ManageParent}}/f/{{.ManageParent}}{{else}}/{{end}}">完成</a>
+  </div>
+
+  {{if .Tiles}}
+  <div class="grid" id="grid">
+    {{range .Tiles}}
+    <div class="tile manage-tile" draggable="true"
+         data-uid="{{.UID}}" data-kind="{{if .IsFolder}}folder{{else}}link{{end}}"
+         data-name="{{.Name}}" data-url="{{.URL}}">
+      {{template "tile" .}}
+      <span class="name">{{.Name}}</span>
+      <button type="button" class="check" aria-label="选择 {{.Name}}" aria-pressed="false"></button>
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <p class="empty">这一层还没有内容，可以用下面的按钮新建。</p>
+  {{end}}
+
+  <div class="toolbar glass" id="toolbar">
+    <button type="button" data-act="new-folder">新建文件夹</button>
+    <button type="button" data-act="new-link">新建书签</button>
+    <span class="toolbar-gap"></span>
+    <button type="button" data-act="enter" disabled>进入</button>
+    <button type="button" data-act="rename" disabled>重命名</button>
+    <button type="button" data-act="edit" disabled>改网址</button>
+    <button type="button" data-act="up" disabled>上移</button>
+    <button type="button" data-act="down" disabled>下移</button>
+    <button type="button" data-act="move" disabled>移动到</button>
+    <button type="button" data-act="delete" class="danger" disabled>删除</button>
+  </div>
+
+  <div class="sheet" id="sheet" hidden>
+    <form class="sheet-card glass" id="sheet-form">
+      <h2 id="sheet-title">编辑</h2>
+      <label id="field-name">名称
+        <input type="text" name="name" maxlength="120" autocomplete="off">
+      </label>
+      <label id="field-url">网址
+        <input type="url" name="url" placeholder="https://" autocomplete="off">
+      </label>
+      <label id="field-target">目标文件夹
+        <select name="target"></select>
+      </label>
+      <p class="sheet-error" id="sheet-error" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" class="ghost" id="sheet-cancel">取消</button>
+        <button type="submit" id="sheet-ok">确定</button>
+      </div>
+    </form>
+  </div>
+</main>
+<script src="/static/manage.js" defer></script>
+{{template "foot" .}}

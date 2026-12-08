@@ -34,6 +34,44 @@ func Parse(r io.Reader) (*store.TreeNode, error) {
 	return &store.TreeNode{IsFolder: true, Children: parseDL(dl)}, nil
 }
 
+// SkipTopLevel 把顶层中名字命中 names 的文件夹原位拆掉：它的子项直接提升到根层，
+// 原来的位置关系保持不变。names 里的名字做 TrimSpace 后精确匹配，不区分大小写。
+// 返回被拆掉的文件夹个数。
+//
+// Edge 导出的文件会在最外层套一个「收藏夹栏」，Chrome 套「书签栏」，
+// 这层外壳对单用户自建的书签墙没有意义，导入时可以直接剥掉。
+func SkipTopLevel(root *store.TreeNode, names []string) int {
+	if root == nil || len(names) == 0 {
+		return 0
+	}
+	want := make(map[string]bool, len(names))
+	for _, n := range names {
+		n = strings.TrimSpace(n)
+		if n != "" {
+			want[strings.ToLower(n)] = true
+		}
+	}
+	if len(want) == 0 {
+		return 0
+	}
+
+	skipped := 0
+	out := make([]*store.TreeNode, 0, len(root.Children))
+	for _, n := range root.Children {
+		if n == nil {
+			continue
+		}
+		if n.IsFolder && want[strings.ToLower(strings.TrimSpace(n.Name))] {
+			skipped++
+			out = append(out, n.Children...) // 子项原位提升，顺序不变
+			continue
+		}
+		out = append(out, n)
+	}
+	root.Children = out
+	return skipped
+}
+
 // findFirstDL 按文档顺序找第一个 <DL>，也就是最外层。
 func findFirstDL(n *html.Node) *html.Node {
 	if n.Type == html.ElementNode && n.Data == "dl" {

@@ -1,19 +1,22 @@
 {{template "head" .}}
 {{template "topbar" .}}
-<main class="panel">
-  <h1>确认覆盖现有书签</h1>
-  <p class="warn">服务器上已有书签数据。本次导入会<strong>清空并覆盖</strong>服务器上的全部书签，无法撤销。</p>
-  <table class="compare">
-    <tr><th></th><th>文件夹</th><th>书签</th></tr>
-    <tr><td>服务器现有</td><td>{{.Stats.Folders}}</td><td>{{.Stats.Links}}</td></tr>
-    <tr><td>即将导入</td><td>{{.Incoming.Folders}}</td><td>{{.Incoming.Links}}</td></tr>
-  </table>
-  <p>覆盖前已生成备份：<a href="/backup/{{.BackupName}}">{{.BackupName}}</a>。请先下载保存，确认无误后再继续。</p>
-  <form class="upload" method="post" action="/import/confirm">
-    <input type="hidden" name="backup" value="{{.BackupName}}">
-    <input type="hidden" name="pending" value="{{.PendingName}}">
-    <button type="submit">我已下载备份，清空并覆盖</button>
-  </form>
-  <p><a href="/import">取消，重新选择文件</a></p>
+<main class="page">
+  <section class="card glass">
+    <h1>确认覆盖现有书签</h1>
+    <p class="warn">服务器上已有书签数据。本次导入会<strong>清空并覆盖</strong>服务器上的全部书签，无法撤销。</p>
+    <table class="compare">
+      <tr><th></th><th>文件夹</th><th>书签</th></tr>
+      <tr><td>服务器现有</td><td>{{.Stats.Folders}}</td><td>{{.Stats.Links}}</td></tr>
+      <tr><td>即将导入</td><td>{{.Incoming.Folders}}</td><td>{{.Incoming.Links}}</td></tr>
+    </table>
+    {{if gt .Skipped 0}}<p class="hint">本次导入会拆掉 {{.Skipped}} 个顶层外壳文件夹（按设置页的忽略名单）。</p>{{end}}
+    <p>覆盖前已生成备份：<a href="/backup/{{.BackupName}}">{{.BackupName}}</a>。请先下载保存，确认无误后再继续。</p>
+    <form class="actions" method="post" action="/import/confirm">
+      <input type="hidden" name="backup" value="{{.BackupName}}">
+      <input type="hidden" name="pending" value="{{.PendingName}}">
+      <button type="submit">我已下载备份，清空并覆盖</button>
+      <a class="btn ghost" href="/settings">取消</a>
+    </form>
+  </section>
 </main>
 {{template "foot" .}}

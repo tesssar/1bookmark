@@ -7,27 +7,44 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
+<body class="bg-{{.BackgroundPreset}}{{if .HasImage}} has-image{{end}}">
+<div class="backdrop" aria-hidden="true"></div>
 {{end}}
 
 {{define "topbar"}}
-<header class="bar">
-  {{if .ShowBack}}<a class="back" href="{{if .ParentUID}}/f/{{.ParentUID}}{{else}}/{{end}}" aria-label="返回上一层">&#8249;</a>{{end}}
+<header class="bar glass">
+  {{if .ShowBack}}<a class="back" href="{{.BackHref}}" aria-label="返回">&#8249;</a>{{end}}
   <nav class="crumbs" aria-label="当前位置">
-    <a href="/">个人收藏</a>
+    <a href="/">1bookmark</a>
     {{range .Crumbs}}<span class="sep">&#8250;</span><a href="/f/{{.UID}}">{{.Name}}</a>{{end}}
   </nav>
   <form class="search" action="/search" method="get" role="search">
     <input type="search" name="q" value="{{.Query}}" placeholder="搜索书签" aria-label="搜索书签">
   </form>
+  <a class="gear" href="/settings" aria-label="设置">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </a>
 </header>
+{{end}}
+
+{{define "tile"}}
+{{if .IsFolder}}
+<span class="icon folder">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+  {{if gt .Count 0}}<span class="badge">{{.Count}}</span>{{end}}
+</span>
+{{else}}
+<span class="icon letter c{{.Color}}">{{.Initial}}</span>
+{{end}}
 {{end}}
 
 {{define "foot"}}
 <footer class="foot">
   <a href="/">首页</a>
   <span class="sep">·</span>
-  <a href="/import">导入书签</a>
+  <a href="/manage">管理</a>
+  <span class="sep">·</span>
+  <a href="/settings">设置</a>
 </footer>
 </body>
 </html>

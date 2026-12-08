@@ -6,22 +6,19 @@
     {{range .Tiles}}
     {{if .IsFolder}}
     <a class="tile" href="/f/{{.UID}}">
-      <span class="icon folder">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-        {{if gt .Count 0}}<span class="badge">{{.Count}}</span>{{end}}
-      </span>
+      {{template "tile" .}}
       <span class="name">{{.Name}}</span>
     </a>
     {{else}}
     <a class="tile" href="{{.URL}}" target="_blank" rel="noreferrer noopener">
-      <span class="icon letter c{{.Color}}">{{.Initial}}</span>
+      {{template "tile" .}}
       <span class="name">{{.Name}}</span>
     </a>
     {{end}}
     {{end}}
   </div>
   {{else}}
-  <p class="empty">这一层还没有书签。<a href="/import">导入浏览器书签</a></p>
+  <p class="empty">这一层还没有书签。<a href="/settings">去设置里导入</a></p>
   {{end}}
 </main>
 {{template "foot" .}}

@@ -26,20 +26,26 @@ type crumbView struct {
 }
 
 type hitView struct {
-	UID   string
-	Title string
-	URL   string
-	Host  string
-	Path  string
-	Initial string
-	Color   int
+	UID      string
+	Title    string
+	URL      string
+	Host     string
+	Path     string
+	Initial  string
+	Color    int
+	FolderID string // 所在文件夹的 uid；根层为空串
+}
+
+type presetView struct {
+	Key  string
+	Name string
 }
 
 // pageData 是所有页面共用的模板数据。
 type pageData struct {
 	Title       string
 	Crumbs      []crumbView
-	ParentUID   string // 返回上一层的目标；根层为空串
+	BackHref    string // 返回按钮的目标；为空时不显示
 	ShowBack    bool
 	Query       string
 	Tiles       []tileView
@@ -48,12 +54,26 @@ type pageData struct {
 	Incoming    store.Stats
 	BackupName  string
 	PendingName string
+	Skipped     int
 	Message     string
 	Error       string
+
+	// 外观
+	BackgroundPreset string
+	HasImage         bool
+	Presets          []presetView
+
+	// 设置页
+	SkipNames  string
+	LastImport string
+
+	// 管理页
+	Manage       bool
+	ManageParent string
 }
 
 func newPageData(title string) *pageData {
-	return &pageData{Title: title}
+	return &pageData{Title: title, Presets: backgroundPresets}
 }
 
 // tilesFrom 把数据层的子项转成视图模型。
@@ -82,13 +102,14 @@ func hitsFrom(hits []store.Hit) []hitView {
 	for _, h := range hits {
 		host := hostOf(h.URL)
 		out = append(out, hitView{
-			UID:     h.UID,
-			Title:   h.Title,
-			URL:     h.URL,
-			Host:    host,
-			Path:    h.Path,
-			Initial: initialFor(h.Title, host),
-			Color:   colorFor(host),
+			UID:      h.UID,
+			Title:    h.Title,
+			URL:      h.URL,
+			Host:     host,
+			Path:     h.Path,
+			Initial:  initialFor(h.Title, host),
+			Color:    colorFor(host),
+			FolderID: h.FolderUID,
 		})
 	}
 	return out

@@ -157,3 +157,88 @@ func TestWriteNilRoot(t *testing.T) {
 		t.Fatalf("空树也应输出合法的空 DL:\n%s", buf.String())
 	}
 }
+
+// edgeHTML 模拟 Edge 导出：最外层套一个「收藏夹栏」，后面跟着「其他收藏夹」和根层书签。
+const edgeHTML = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+    <DT><H3>收藏夹栏</H3>
+    <DL><p>
+        <DT><A HREF="https://one.example">link1</A>
+        <DT><H3>工具</H3>
+        <DL><p>
+            <DT><A HREF="https://two.example">link2</A>
+        </DL><p>
+    </DL><p>
+    <DT><H3>其他收藏夹</H3>
+    <DL><p>
+        <DT><A HREF="https://three.example">link3</A>
+    </DL><p>
+    <DT><A HREF="https://four.example">link4</A>
+</DL><p>`
+
+func TestSkipTopLevel(t *testing.T) {
+	root, err := Parse(strings.NewReader(edgeHTML))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	n := SkipTopLevel(root, []string{"收藏夹栏"})
+	if n != 1 {
+		t.Fatalf("应拆掉 1 个外壳文件夹，实际 %d", n)
+	}
+	// 「收藏夹栏」的内容原位提升到根层，「其他收藏夹」和根层书签顺序不变
+	want := `[L] link1 <https://one.example>
+[F] 工具
+  [L] link2 <https://two.example>
+[F] 其他收藏夹
+  [L] link3 <https://three.example>
+[L] link4 <https://four.example>
+`
+	if got := dump(root.Children); got != want {
+		t.Fatalf("结构不对\n期望:\n%s\n实际:\n%s", want, got)
+	}
+}
+
+func TestSkipTopLevelNoMatch(t *testing.T) {
+	root, err := Parse(strings.NewReader(edgeHTML))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	before := dump(root.Children)
+	if n := SkipTopLevel(root, []string{"书签栏", "  "}); n != 0 {
+		t.Fatalf("不该拆掉任何文件夹，实际 %d", n)
+	}
+	if got := dump(root.Children); got != before {
+		t.Fatalf("不该改动结构")
+	}
+	if n := SkipTopLevel(nil, []string{"收藏夹栏"}); n != 0 {
+		t.Fatalf("nil 树应返回 0")
+	}
+}
+
+func TestSkipTopLevelOnlyTopLevel(t *testing.T) {
+	// 同名文件夹出现在子层时不应被拆
+	root, err := Parse(strings.NewReader(edgeHTML))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	// 先把「工具」改名成「收藏夹栏」，再剥顶层
+	for _, n := range root.Children {
+		if n.IsFolder && n.Name == "收藏夹栏" {
+			for _, c := range n.Children {
+				if c.IsFolder {
+					c.Name = "收藏夹栏"
+				}
+			}
+		}
+	}
+	SkipTopLevel(root, []string{"收藏夹栏"})
+	found := false
+	for _, n := range root.Children {
+		if n.IsFolder && n.Name == "收藏夹栏" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("子层里的同名文件夹不该被拆掉")
+	}
+}

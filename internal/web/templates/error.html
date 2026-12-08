@@ -1,8 +1,10 @@
 {{template "head" .}}
 {{template "topbar" .}}
-<main class="panel">
-  <h1>{{.Title}}</h1>
-  <p>{{.Error}}</p>
-  <p><a href="/">回到首页</a></p>
+<main class="page">
+  <section class="card glass">
+    <h1>{{.Title}}</h1>
+    <p>{{.Error}}</p>
+    <p><a class="btn ghost" href="/">回到首页</a></p>
+  </section>
 </main>
 {{template "foot" .}}

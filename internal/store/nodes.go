@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
 
 // Kind 区分图标墙上的格子类型。
@@ -34,10 +33,11 @@ type Crumb struct {
 
 // Hit 是一条搜索结果。
 type Hit struct {
-	UID   string
-	Title string
-	URL   string
-	Path  string // 所在文件夹路径，如「书签栏 / 常用 / 工具」；根层为空串
+	UID       string
+	Title     string
+	URL       string
+	Path      string // 所在文件夹路径，如「书签栏 / 常用 / 工具」；根层为空串
+	FolderUID string // 所在文件夹的 uid；根层为空串
 }
 
 // maxDepth 是向上回溯的层数上限，防止数据异常时死循环。
@@ -254,6 +254,7 @@ func (s *Store) Search(ctx context.Context, q string, limit int) ([]Hit, error) 
 	for i := range hits {
 		if folderIDs[i].Valid {
 			hits[i].Path = idx.path(folderIDs[i].Int64)
+			hits[i].FolderUID = idx.uidOf(folderIDs[i].Int64)
 		}
 	}
 	return hits, nil
@@ -265,6 +266,7 @@ func escapeLike(s string) string {
 }
 
 type folderRef struct {
+	uid    string
 	name   string
 	parent sql.NullInt64
 }
@@ -273,7 +275,7 @@ type folderIndex map[int64]folderRef
 
 func (s *Store) folderIndex(ctx context.Context) (folderIndex, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, parent_id FROM folders WHERE deleted_at IS NULL`)
+		`SELECT id, uid, name, parent_id FROM folders WHERE deleted_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("加载文件夹索引: %w", err)
 	}
@@ -285,7 +287,7 @@ func (s *Store) folderIndex(ctx context.Context) (folderIndex, error) {
 			id  int64
 			ref folderRef
 		)
-		if err := rows.Scan(&id, &ref.name, &ref.parent); err != nil {
+		if err := rows.Scan(&id, &ref.uid, &ref.name, &ref.parent); err != nil {
 			return nil, fmt.Errorf("读取文件夹索引: %w", err)
 		}
 		idx[id] = ref
@@ -294,6 +296,11 @@ func (s *Store) folderIndex(ctx context.Context) (folderIndex, error) {
 		return nil, fmt.Errorf("遍历文件夹索引: %w", err)
 	}
 	return idx, nil
+}
+
+// uidOf 取文件夹的对外 uid。
+func (idx folderIndex) uidOf(id int64) string {
+	return idx[id].uid
 }
 
 // path 拼出文件夹的完整路径，层与层之间用 " / " 连接。
@@ -318,45 +325,13 @@ func (idx folderIndex) path(id int64) string {
 
 // SoftDeleteFolder 软删除指定文件夹及其全部子孙（文件夹与书签一起）。
 func (s *Store) SoftDeleteFolder(ctx context.Context, uid string) error {
-	rootID, err := s.folderIDByUID(ctx, uid)
-	if err != nil {
-		return err
-	}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("开启事务: %w", err)
-	}
-	defer tx.Rollback()
-
-	ids, err := subtreeIDs(ctx, tx, rootID)
-	if err != nil {
-		return err
-	}
-	now := time.Now().UnixMilli()
-	ph := placeholders(len(ids))
-	args := make([]any, 0, len(ids)+2)
-	args = append(args, now, now)
-	for _, id := range ids {
-		args = append(args, id)
-	}
-
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE links SET deleted_at = ?, updated_at = ?
-		 WHERE folder_id IN (`+ph+`) AND deleted_at IS NULL`, args...); err != nil {
-		return fmt.Errorf("软删除书签: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE folders SET deleted_at = ?, updated_at = ?
-		 WHERE id IN (`+ph+`) AND deleted_at IS NULL`, args...); err != nil {
-		return fmt.Errorf("软删除文件夹: %w", err)
-	}
-	return tx.Commit()
+	_, err := s.Delete(ctx, []string{uid})
+	return err
 }
 
 // subtreeIDs 查出指定文件夹及其所有未删除子孙的 id。
-func subtreeIDs(ctx context.Context, tx *sql.Tx, rootID int64) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `
+func subtreeIDs(ctx context.Context, q queryer, rootID int64) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `
 		WITH RECURSIVE sub(id) AS (
 			SELECT ?
 			UNION ALL

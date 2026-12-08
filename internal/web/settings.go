@@ -19,20 +19,58 @@ import (
 
 // 设置页：导入 / 导出入口、导入选项、背景外观。
 
-// appearance 读出当前生效的背景：预设名 + 是否用了自定义图片。
-func (s *Server) appearance(ctx context.Context) (string, bool) {
-	preset := defaultPreset
+// appearanceView 是当前生效的外观：背景预设、自定义图片、文字明暗。
+type appearanceView struct {
+	Preset     string
+	ImageName  string
+	HasImage   bool
+	Tone       bgTone
+	ToneKnown  bool
+	TextChoice string // auto / dark / light
+}
+
+// appearance 读出当前生效的背景与文字明暗设置。
+func (s *Server) appearance(ctx context.Context) appearanceView {
+	a := appearanceView{Preset: defaultPreset, TextChoice: "auto"}
+
 	if v, err := s.store.GetMeta(ctx, metaBgPreset); err == nil && isPreset(v) {
-		preset = v
+		a.Preset = v
 	}
-	name, err := s.store.GetMeta(ctx, metaBgImage)
-	hasImage := false
-	if err == nil && name != "" && bgNameRe.MatchString(name) {
+	if v, err := s.store.GetMeta(ctx, metaTextMode); err == nil && isTextChoice(v) {
+		a.TextChoice = v
+	}
+
+	if name, err := s.store.GetMeta(ctx, metaBgImage); err == nil && name != "" && bgNameRe.MatchString(name) {
 		if _, statErr := os.Stat(filepath.Join(s.bgDir, name)); statErr == nil {
-			hasImage = true
+			a.ImageName = name
+			a.HasImage = true
 		}
 	}
-	return preset, hasImage
+
+	if a.HasImage {
+		if raw, err := s.store.GetMeta(ctx, metaBgTone); err == nil {
+			a.Tone, a.ToneKnown = parseTone(raw)
+		}
+	} else {
+		a.Tone = presetTone[a.Preset]
+		a.ToneKnown = true
+	}
+	return a
+}
+
+// modeOf 把「用户选择」和「自动判断」合成最终落在 body 上的类名。
+func (a appearanceView) modeOf() string {
+	switch a.TextChoice {
+	case "dark": // 用户强制深色字 → 走亮背景那套配色
+		return "on-light"
+	case "light": // 用户强制浅色字 → 走暗背景那套配色
+		return "on-dark"
+	}
+	return a.Tone.mode()
+}
+
+func isTextChoice(v string) bool {
+	return v == "auto" || v == "dark" || v == "light"
 }
 
 // skipNames 读出导入时要忽略的顶层文件夹名单。
@@ -66,6 +104,26 @@ func splitNames(raw string) []string {
 	return out
 }
 
+// fillAppearance 把当前外观填进页面数据。
+func (s *Server) fillAppearance(ctx context.Context, data *pageData) {
+	a := s.appearance(ctx)
+	data.BackgroundPreset = a.Preset
+	data.HasImage = a.HasImage
+	if a.HasImage {
+		data.BgImageURL = "/background/" + a.ImageName
+	}
+	data.ToneMode = a.modeOf()
+	data.TextChoice = a.TextChoice
+	switch a.TextChoice {
+	case "dark":
+		data.ToneNote = "已手动指定为深色文字。"
+	case "light":
+		data.ToneNote = "已手动指定为浅色文字。"
+	default:
+		data.ToneNote = a.Tone.toneText()
+	}
+}
+
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := newPageData("设置")
@@ -85,7 +143,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data.LastImport = s.lastImportText(ctx)
-	data.BackgroundPreset, data.HasImage = s.appearance(ctx)
+	s.fillAppearance(ctx, data)
 	data.Message = flashText(r.URL.Query().Get("msg"))
 	s.render(w, http.StatusOK, "settings.html", data)
 }
@@ -119,8 +177,29 @@ func flashText(code string) string {
 		return "已恢复默认背景。"
 	case "import-options":
 		return "导入选项已保存。"
+	case "text-mode":
+		return "文字颜色已保存。"
 	}
 	return ""
+}
+
+// handleTextMode 保存文字明暗：自动（按背景判断）/ 强制深色 / 强制浅色。
+func (s *Server) handleTextMode(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "提交失败", "请回到设置页重试。")
+		return
+	}
+	choice := strings.TrimSpace(r.FormValue("text_mode"))
+	if !isTextChoice(choice) {
+		s.renderError(w, r, http.StatusBadRequest, "没有这个选项", "请回到设置页重新选择。")
+		return
+	}
+	if err := s.store.SetMeta(r.Context(), metaTextMode, choice); err != nil {
+		log.Printf("保存文字颜色失败: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "保存失败", "服务端出了点问题，请稍后重试。")
+		return
+	}
+	http.Redirect(w, r, "/settings?msg=text-mode", http.StatusSeeOther)
 }
 
 // handleImportOptions 保存「导入时忽略的顶层文件夹」名单。
@@ -212,10 +291,22 @@ func (s *Server) handleBackgroundUpload(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := uniqueName(s.bgDir, "bg-"+stamp(), "."+ext)
-	if err := os.WriteFile(filepath.Join(s.bgDir, name), raw, 0o640); err != nil {
+	path := filepath.Join(s.bgDir, name)
+	if err := os.WriteFile(path, raw, 0o640); err != nil {
 		log.Printf("写入背景图失败: %v", err)
 		s.renderError(w, r, http.StatusInternalServerError, "保存失败", "数据目录不可写，请检查挂载权限。")
 		return
+	}
+
+	// 测量明暗，写不进也没关系：模式会兜底成 on-mixed，文字照样看得清。
+	toneRaw := ""
+	if tone, terr := measureTone(path); terr != nil {
+		log.Printf("测量背景明暗失败: %v", terr)
+	} else if b, merr := json.Marshal(tone); merr == nil {
+		toneRaw = string(b)
+	}
+	if err := s.store.SetMeta(ctx, metaBgTone, toneRaw); err != nil {
+		log.Printf("记录背景明暗失败: %v", err)
 	}
 
 	old, _ := s.store.GetMeta(ctx, metaBgImage)
@@ -267,18 +358,23 @@ func (s *Server) dropBackgroundImage(ctx context.Context) {
 	}
 }
 
-// handleBackgroundCurrent 输出当前自定义背景图。地址固定，模板里不用拼文件名。
-func (s *Server) handleBackgroundCurrent(w http.ResponseWriter, r *http.Request) {
-	name, err := s.store.GetMeta(r.Context(), metaBgImage)
-	if err != nil || name == "" || !bgNameRe.MatchString(name) {
+// handleBackgroundImage 输出背景图。
+//
+// 地址里带文件名，而文件名每次上传都不同，所以可以放心用 immutable 强缓存：
+// 浏览器只下载一次，之后进任何页面、任何文件夹都直接走本地缓存，不会重新刷新。
+func (s *Server) handleBackgroundImage(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !bgNameRe.MatchString(name) {
 		http.NotFound(w, r)
 		return
 	}
 	path := filepath.Join(s.bgDir, name)
-	if _, err := os.Stat(path); err != nil {
+	info, err := os.Stat(path)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("ETag", fmt.Sprintf(`"%s-%d"`, name, info.Size()))
 	http.ServeFile(w, r, path)
 }

@@ -12,10 +12,6 @@
         <span class="row-main">导出书签<small>下载当前全部书签，浏览器可直接导入</small></span>
         <span class="chev">&#8250;</span>
       </a>
-      <a class="row" href="/manage">
-        <span class="row-main">管理书签<small>重命名、排序、新建、移动、删除</small></span>
-        <span class="chev">&#8250;</span>
-      </a>
     </div>
   </section>
 
@@ -59,6 +55,17 @@
       <button type="submit" class="ghost">恢复默认背景</button>
     </form>
     {{end}}
+
+    <form class="stack" method="post" action="/settings/text-mode">
+      <label for="text_mode">文字颜色</label>
+      <select id="text_mode" name="text_mode">
+        <option value="auto"{{if eq .TextChoice "auto"}} selected{{end}}>自动（按背景亮度判断）</option>
+        <option value="dark"{{if eq .TextChoice "dark"}} selected{{end}}>深色文字</option>
+        <option value="light"{{if eq .TextChoice "light"}} selected{{end}}>浅色文字</option>
+      </select>
+      <p class="hint">{{.ToneNote}}文字带光晕，深浅背景都能看清。</p>
+      <button type="submit" class="ghost">保存文字颜色</button>
+    </form>
   </section>
 </main>
 {{template "foot" .}}

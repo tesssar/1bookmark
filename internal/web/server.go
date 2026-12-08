@@ -44,6 +44,8 @@ const (
 	metaSkipNames  = "import_skip_names"
 	metaBgPreset   = "background_preset"
 	metaBgImage    = "background_image"
+	metaBgTone     = "background_tone"
+	metaTextMode   = "background_text_mode"
 	metaLastImport = "last_import"
 
 	defaultSkipNames = "收藏夹栏"
@@ -116,7 +118,8 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("POST /settings/background", s.handleBackgroundUpload)
 	s.mux.HandleFunc("POST /settings/background/preset", s.handleBackgroundPreset)
 	s.mux.HandleFunc("POST /settings/background/clear", s.handleBackgroundClear)
-	s.mux.HandleFunc("GET /background/current", s.handleBackgroundCurrent)
+	s.mux.HandleFunc("POST /settings/text-mode", s.handleTextMode)
+	s.mux.HandleFunc("GET /background/{name}", s.handleBackgroundImage)
 
 	s.mux.HandleFunc("GET /import", s.handleImportRedirect)
 	s.mux.HandleFunc("POST /import", s.handleImportUpload)
@@ -142,7 +145,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) render(w http.ResponseWriter, status int, name string, data *pageData) {
 	if data.BackgroundPreset == "" {
-		data.BackgroundPreset, data.HasImage = s.appearance(context.Background())
+		s.fillAppearance(context.Background(), data)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

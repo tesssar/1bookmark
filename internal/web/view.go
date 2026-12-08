@@ -61,6 +61,10 @@ type pageData struct {
 	// 外观
 	BackgroundPreset string
 	HasImage         bool
+	BgImageURL       string // 自定义背景图的地址（带文件名，可长期缓存）
+	ToneMode         string // on-light / on-dark / on-mixed
+	ToneNote         string // 设置页里对自动判断结果的说明
+	TextChoice       string // auto / dark / light
 	Presets          []presetView
 
 	// 设置页

@@ -10,20 +10,12 @@
 <style>.backdrop{background-image:url("{{.BgImageURL}}")}</style>{{end}}
 </head>
 <body class="bg-{{.BackgroundPreset}} {{.ToneMode}}{{if .HasImage}} has-image{{end}}">
-{{/* 液态玻璃的边缘折射滤镜：只给文件夹图标用，不支持的浏览器自动回退到普通模糊 */}}
-<svg class="lg-defs" width="0" height="0" aria-hidden="true" focusable="false">
-  <filter id="lg-refract" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-    <feTurbulence type="fractalNoise" baseFrequency="0.018 0.026" numOctaves="2" seed="11" result="n"/>
-    <feGaussianBlur in="n" stdDeviation="1.2" result="s"/>
-    <feDisplacementMap in="SourceGraphic" in2="s" scale="9" xChannelSelector="R" yChannelSelector="G"/>
-  </filter>
-</svg>
 <div class="backdrop" aria-hidden="true"></div>
 {{end}}
 
 {{define "topbar"}}
 <header class="bar glass">
-  {{if .ShowBack}}<a class="back" href="{{.BackHref}}" aria-label="返回">&#8249;</a>{{end}}
+  {{if .ShowBack}}<a class="back" href="{{.BackHref}}" aria-label="返回">&#8249;</a>{{else}}<span class="back" aria-hidden="true"></span>{{end}}
   <nav class="crumbs" aria-label="当前位置">
     <a href="/">1bookmark</a>
     {{range .Crumbs}}<span class="sep">&#8250;</span><a href="/f/{{.UID}}">{{.Name}}</a>{{end}}

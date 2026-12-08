@@ -6,8 +6,19 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/tesssar/1bookmark/internal/store"
+	"github.com/tesssar/1bookmark/internal/web"
 )
 
 func main() {
@@ -15,13 +26,69 @@ func main() {
 	log.SetPrefix("1bookmark ")
 
 	if err := run(); err != nil {
-		log.Printf("启动失败: %v", err)
+		log.Printf("退出: %v", err)
 		os.Exit(1)
 	}
 }
 
-// run 将在后续步骤接入配置、数据库与路由。
 func run() error {
-	log.Print("骨架已就绪，尚未接入业务逻辑")
+	addr := env("1BOOKMARK_ADDR", ":8080")
+	dataDir := env("1BOOKMARK_DATA", "/data")
+
+	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+		return fmt.Errorf("创建数据目录 %s: %w", dataDir, err)
+	}
+
+	st, err := store.Open(filepath.Join(dataDir, "1bookmark.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	handler, err := web.New(st, dataDir)
+	if err != nil {
+		return err
+	}
+
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("监听 %s，数据目录 %s", addr, dataDir)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+
+	select {
+	case err := <-errCh:
+		return fmt.Errorf("HTTP 服务: %w", err)
+	case <-sigCh:
+		log.Print("收到退出信号，正在关闭")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		return fmt.Errorf("关闭 HTTP 服务: %w", err)
+	}
 	return nil
+}
+
+// env 读取环境变量，为空时返回默认值。
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
 }

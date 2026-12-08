@@ -1,0 +1,28 @@
+{{template "head" .}}
+{{template "topbar" .}}
+<main class="wall">
+  {{if .Query}}
+    {{if .Hits}}
+    <p class="count">找到 {{len .Hits}} 条</p>
+    <ul class="hits">
+      {{range .Hits}}
+      <li>
+        <a class="hit" href="{{.URL}}" target="_blank" rel="noreferrer noopener">
+          <span class="icon letter c{{.Color}} small">{{.Initial}}</span>
+          <span class="meta">
+            <span class="title">{{.Title}}</span>
+            <span class="url">{{.URL}}</span>
+            {{if .Path}}<span class="path">{{.Path}}</span>{{end}}
+          </span>
+        </a>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="empty">没有匹配「{{.Query}}」的书签。</p>
+    {{end}}
+  {{else}}
+  <p class="empty">输入标题或网址的一部分开始搜索。</p>
+  {{end}}
+</main>
+{{template "foot" .}}

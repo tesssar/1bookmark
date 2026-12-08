@@ -1,0 +1,65 @@
+-- 1bookmark 数据层 schema。启动时整段执行，全部 IF NOT EXISTS，幂等。
+
+-- 迁移版本与杂项键值（单用户，够用）
+CREATE TABLE IF NOT EXISTS meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- 文件夹：邻接表，parent_id 自关联，NULL = 根层，无限级
+CREATE TABLE IF NOT EXISTS folders (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid        TEXT    NOT NULL UNIQUE,
+  parent_id  INTEGER NULL REFERENCES folders(id),
+  name       TEXT    NOT NULL,
+  sort_order INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER NULL
+);
+CREATE INDEX IF NOT EXISTS idx_folders_parent  ON folders(parent_id, sort_order) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_folders_updated ON folders(updated_at);
+
+-- 书签：folder_id NULL = 根层
+CREATE TABLE IF NOT EXISTS links (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid        TEXT    NOT NULL UNIQUE,
+  folder_id  INTEGER NULL REFERENCES folders(id),
+  title      TEXT    NOT NULL DEFAULT '',
+  url        TEXT    NOT NULL,
+  sort_order INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER NULL
+);
+CREATE INDEX IF NOT EXISTS idx_links_folder  ON links(folder_id, sort_order) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_links_updated ON links(updated_at);
+
+-- favicon 缓存索引（阶段三启用；现在建表，避免以后迁移数据）
+CREATE TABLE IF NOT EXISTS favicons (
+  host         TEXT PRIMARY KEY,
+  file         TEXT    NOT NULL,
+  bytes        INTEGER NOT NULL,
+  status       TEXT    NOT NULL,
+  fetched_at   INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_favicons_lru ON favicons(last_used_at);
+
+-- 密码保护（阶段二启用；现在建表）
+CREATE TABLE IF NOT EXISTS auth (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  password_hash TEXT    NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_attempts (
+  ip           TEXT PRIMARY KEY,
+  fail_count   INTEGER NOT NULL,
+  locked_until INTEGER NULL,
+  updated_at   INTEGER NOT NULL
+);

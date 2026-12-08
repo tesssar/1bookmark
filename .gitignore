@@ -36,6 +36,9 @@ go.work.sum
 # macOS
 .DS_Store
 
+# 本地验证产物
+/dist/
+
 # --- 1bookmark: 公开仓库红线，绝不提交 ---
 # 运行时数据目录（数据库、备份、favicon 缓存全部在里面）
 /data/

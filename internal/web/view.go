@@ -1,0 +1,135 @@
+package web
+
+import (
+	"hash/fnv"
+	"net/url"
+	"strings"
+
+	"github.com/tesssar/1bookmark/internal/store"
+)
+
+// tileView 是图标墙上的一个格子，字段已经处理好，模板直接用。
+type tileView struct {
+	IsFolder bool
+	UID      string
+	Name     string
+	URL      string
+	Host     string
+	Count    int    // 文件夹：子树内书签数
+	Initial  string // 书签：首字母色块里的字符
+	Color    int    // 书签：色块序号 0-7
+}
+
+type crumbView struct {
+	UID  string
+	Name string
+}
+
+type hitView struct {
+	UID   string
+	Title string
+	URL   string
+	Host  string
+	Path  string
+	Initial string
+	Color   int
+}
+
+// pageData 是所有页面共用的模板数据。
+type pageData struct {
+	Title       string
+	Crumbs      []crumbView
+	ParentUID   string // 返回上一层的目标；根层为空串
+	ShowBack    bool
+	Query       string
+	Tiles       []tileView
+	Hits        []hitView
+	Stats       store.Stats
+	Incoming    store.Stats
+	BackupName  string
+	PendingName string
+	Message     string
+	Error       string
+}
+
+func newPageData(title string) *pageData {
+	return &pageData{Title: title}
+}
+
+// tilesFrom 把数据层的子项转成视图模型。
+func tilesFrom(children []store.Child) []tileView {
+	out := make([]tileView, 0, len(children))
+	for _, c := range children {
+		t := tileView{
+			IsFolder: c.Kind == store.KindFolder,
+			UID:      c.UID,
+			Name:     c.Name,
+			URL:      c.URL,
+			Count:    c.Count,
+		}
+		if !t.IsFolder {
+			t.Host = hostOf(c.URL)
+			t.Initial = initialFor(c.Name, t.Host)
+			t.Color = colorFor(t.Host)
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func hitsFrom(hits []store.Hit) []hitView {
+	out := make([]hitView, 0, len(hits))
+	for _, h := range hits {
+		host := hostOf(h.URL)
+		out = append(out, hitView{
+			UID:     h.UID,
+			Title:   h.Title,
+			URL:     h.URL,
+			Host:    host,
+			Path:    h.Path,
+			Initial: initialFor(h.Title, host),
+			Color:   colorFor(host),
+		})
+	}
+	return out
+}
+
+func crumbsFrom(crumbs []store.Crumb) []crumbView {
+	out := make([]crumbView, 0, len(crumbs))
+	for _, c := range crumbs {
+		out = append(out, crumbView{UID: c.UID, Name: c.Name})
+	}
+	return out
+}
+
+// hostOf 取网址的域名，解析失败返回空串。
+func hostOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// initialFor 取首字母色块里的字符：优先标题，标题为空用域名。
+func initialFor(title, host string) string {
+	s := strings.TrimSpace(title)
+	if s == "" {
+		s = host
+	}
+	if s == "" {
+		return "?"
+	}
+	r := []rune(s)[0]
+	return strings.ToUpper(string(r))
+}
+
+// colorFor 按域名哈希出一个稳定的色块序号，同一个域名永远同色。
+func colorFor(host string) int {
+	if host == "" {
+		return 0
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(host))
+	return int(h.Sum32() % 8)
+}

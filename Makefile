@@ -19,13 +19,15 @@ help:
 
 # 在飞牛上用容器工具链跑全部检查
 check:
-	ssh $(NAS) 'docker run --rm -v $(NAS_DIR):/src -w /src $(GO_IMAGE) \
+	ssh $(NAS) 'docker run --rm -v $(NAS_DIR):/src -w /src -e GOPROXY=https://goproxy.cn,direct $(GO_IMAGE) \
 		sh -c "go vet ./... && CGO_ENABLED=0 go build -o /tmp/$(BINARY) $(PKG) && go test ./..."'
 
 # 依赖解析（首次需要，之后只在增删依赖时用）
+# 注意：rsync 2.6.9 不接受一条命令里两个远端源，必须分两条
 tidy:
-	ssh $(NAS) 'docker run --rm -v $(NAS_DIR):/src -w /src $(GO_IMAGE) go mod tidy'
-	rsync -av $(NAS):$(NAS_DIR)/go.mod $(NAS):$(NAS_DIR)/go.sum ./
+	ssh $(NAS) 'docker run --rm -v $(NAS_DIR):/src -w /src -e GOPROXY=https://goproxy.cn,direct $(GO_IMAGE) go mod tidy'
+	rsync -av $(NAS):$(NAS_DIR)/go.mod ./
+	rsync -av $(NAS):$(NAS_DIR)/go.sum ./
 
 # 同步代码到飞牛。排除 .git、data、备份与本地样本
 sync:

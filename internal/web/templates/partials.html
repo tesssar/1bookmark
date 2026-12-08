@@ -1,0 +1,34 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{.Title}} · 1bookmark</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{{end}}
+
+{{define "topbar"}}
+<header class="bar">
+  {{if .ShowBack}}<a class="back" href="{{if .ParentUID}}/f/{{.ParentUID}}{{else}}/{{end}}" aria-label="返回上一层">&#8249;</a>{{end}}
+  <nav class="crumbs" aria-label="当前位置">
+    <a href="/">个人收藏</a>
+    {{range .Crumbs}}<span class="sep">&#8250;</span><a href="/f/{{.UID}}">{{.Name}}</a>{{end}}
+  </nav>
+  <form class="search" action="/search" method="get" role="search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="搜索书签" aria-label="搜索书签">
+  </form>
+</header>
+{{end}}
+
+{{define "foot"}}
+<footer class="foot">
+  <a href="/">首页</a>
+  <span class="sep">·</span>
+  <a href="/import">导入书签</a>
+</footer>
+</body>
+</html>
+{{end}}

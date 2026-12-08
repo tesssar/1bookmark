@@ -1,0 +1,27 @@
+# 1bookmark 部署清单
+#
+# 用法：
+#   DATA_DIR=/vol1/1000/configs/1bookmark/data PORT=8080 docker compose up -d
+#
+# 端口：部署前先跑 `docker ps` 确认 PORT 没被占用，被占用就换一个。
+# 数据：全部落在 DATA_DIR 里，备份只需要拷走它。
+
+services:
+  1bookmark:
+    image: tesssar/1bookmark:latest
+    container_name: 1bookmark
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      # 部署时用 DATA_DIR 指定宿主机数据目录，例如 DATA_DIR=/vol1/1000/configs/1bookmark/data
+      - "${DATA_DIR:-./data}:/data"
+    environment:
+      - 1BOOKMARK_ADDR=:8080
+      - 1BOOKMARK_DATA=/data
+      - TZ=Asia/Shanghai
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

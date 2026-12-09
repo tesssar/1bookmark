@@ -38,7 +38,12 @@
   {{if gt .Count 0}}<span class="badge">{{.Count}}</span>{{end}}
 </span>
 {{else}}
-<span class="icon letter c{{.Color}}">{{.Initial}}</span>
+{{/* 域名 favicon 叠在首字母色块上：拉到图标就盖住色块，拉不到（404）就把 img 移除，
+     色块原样露出。零 JS 逻辑，只有一句内联 onerror。 */}}
+<span class="icon letter c{{.Color}}">
+  <span class="initial">{{.Initial}}</span>
+  {{if .Host}}<img class="fav" src="/favicon/{{.Host}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}
+</span>
 {{end}}
 {{end}}
 

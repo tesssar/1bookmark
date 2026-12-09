@@ -45,7 +45,7 @@ const (
 	metaBgPreset   = "background_preset"
 	metaBgImage    = "background_image"
 	metaBgTone     = "background_tone"
-	metaTextMode   = "background_text_mode"
+	metaAppearance = "appearance_mode"
 	metaLastImport = "last_import"
 
 	defaultSkipNames = "收藏夹栏"
@@ -86,6 +86,7 @@ type Server struct {
 	backupDir  string
 	pendingDir string
 	bgDir      string
+	favicons   *faviconFetcher
 	mux        *http.ServeMux
 }
 
@@ -106,12 +107,14 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 		backupDir:  filepath.Join(dataDir, "backups"),
 		pendingDir: filepath.Join(dataDir, "tmp"),
 		bgDir:      filepath.Join(dataDir, "background"),
+		favicons:   newFaviconFetcher(st, dataDir),
 		mux:        http.NewServeMux(),
 	}
 
 	s.mux.HandleFunc("GET /{$}", s.handleRoot)
 	s.mux.HandleFunc("GET /f/{uid}", s.handleFolder)
 	s.mux.HandleFunc("GET /search", s.handleSearch)
+	s.mux.HandleFunc("POST /add", s.handleQuickAdd)
 
 	s.mux.HandleFunc("GET /login", s.handleLoginPage)
 	s.mux.HandleFunc("POST /login", s.handleLogin)
@@ -122,9 +125,12 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("POST /settings/background", s.handleBackgroundUpload)
 	s.mux.HandleFunc("POST /settings/background/preset", s.handleBackgroundPreset)
 	s.mux.HandleFunc("POST /settings/background/clear", s.handleBackgroundClear)
-	s.mux.HandleFunc("POST /settings/text-mode", s.handleTextMode)
+	s.mux.HandleFunc("POST /settings/appearance", s.handleAppearance)
 	s.mux.HandleFunc("POST /settings/account", s.handleAccountPassword)
+	s.mux.HandleFunc("GET /settings/reset", s.handleResetPage)
+	s.mux.HandleFunc("POST /settings/reset", s.handleReset)
 	s.mux.HandleFunc("GET /background/{name}", s.handleBackgroundImage)
+	s.mux.HandleFunc("GET /favicon/{host}", s.handleFavicon)
 
 	s.mux.HandleFunc("GET /import", s.handleImportRedirect)
 	s.mux.HandleFunc("POST /import", s.handleImportUpload)
@@ -206,6 +212,7 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 	}
 	data.Crumbs = crumbsFrom(crumbs)
 	data.Tiles = tilesFrom(children)
+	data.CurrentUID = uid
 	s.render(w, http.StatusOK, "wall.html", data)
 }
 
@@ -405,7 +412,7 @@ func (s *Server) applyImport(w http.ResponseWriter, r *http.Request, tree *store
 
 // writeBackup 把当前书签树导出成 Netscape HTML 落到备份目录。
 func (s *Server) writeBackup(ctx context.Context, name string) error {
-	tree, err := s.store.ExportTree(ctx)
+	tree, err := s.exportTree(ctx)
 	if err != nil {
 		return fmt.Errorf("导出书签树: %w", err)
 	}

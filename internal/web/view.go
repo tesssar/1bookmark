@@ -19,7 +19,6 @@ type tileView struct {
 	Initial  string // 书签：首字母色块里的字符
 	Color    int    // 书签：色块序号 0-7
 }
-
 type crumbView struct {
 	UID  string
 	Name string
@@ -64,12 +63,20 @@ type pageData struct {
 	BgImageURL       string // 自定义背景图的地址（带文件名，可长期缓存）
 	ToneMode         string // on-light / on-dark / on-mixed
 	ToneNote         string // 设置页里对自动判断结果的说明
-	TextChoice       string // auto / dark / light
+	Appearance       string // auto / light / dark
 	Presets          []presetView
 
 	// 设置页
 	SkipNames  string
 	LastImport string
+
+	// 图标墙
+	CurrentUID string // 当前所在文件夹的 uid；根层为空串
+	AddError   string // 新增书签弹窗里的错误提示
+
+	// 恢复出厂设置确认页
+	FaviconCount int
+	BackupCount  int
 
 	// 账户
 	Login           bool   // 登录页（不显示顶栏）

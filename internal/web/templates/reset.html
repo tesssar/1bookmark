@@ -1,0 +1,38 @@
+{{template "head" .}}
+{{template "topbar" .}}
+<main class="page">
+  <h1 class="page-title">恢复出厂设置</h1>
+
+  {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
+
+  <section class="card glass">
+    <h2>这一步会清空什么</h2>
+    <div class="rows">
+      <div class="row"><span class="row-main">书签<small>{{.Stats.Links}} 条</small></span></div>
+      <div class="row"><span class="row-main">文件夹<small>{{.Stats.Folders}} 个</small></span></div>
+      <div class="row"><span class="row-main">图标缓存<small>{{.FaviconCount}} 个站点</small></span></div>
+      <div class="row"><span class="row-main">备份文件<small>{{.BackupCount}} 份</small></span></div>
+      <div class="row"><span class="row-main">外观与导入选项<small>背景、明暗模式、忽略名单</small></span></div>
+    </div>
+    <p class="warn">这些内容<strong>无法恢复</strong>。想留一份的话，先回设置页导出书签。</p>
+  </section>
+
+  <section class="card glass">
+    <h2>会保留什么</h2>
+    <p class="hint">账户 <strong>{{.AccountUser}}</strong> 与当前登录状态不受影响，重置完成后不需要重新登录。</p>
+  </section>
+
+  <section class="card glass">
+    <h2>确认</h2>
+    <form class="stack" method="post" action="/settings/reset" autocomplete="off">
+      <label for="reset_password">输入当前密码以确认</label>
+      <input type="password" id="reset_password" name="password"
+             autocomplete="current-password" required>
+      <div class="sheet-actions">
+        <a class="btn ghost" href="/settings">取消</a>
+        <button type="submit" class="danger">清空并重置</button>
+      </div>
+    </form>
+  </section>
+</main>
+{{template "foot" .}}

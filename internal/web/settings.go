@@ -15,29 +15,30 @@ import (
 	"unicode/utf8"
 
 	"github.com/tesssar/1bookmark/internal/bookmarks"
+	"github.com/tesssar/1bookmark/internal/store"
 )
 
 // 设置页：导入 / 导出入口、导入选项、背景外观。
 
-// appearanceView 是当前生效的外观：背景预设、自定义图片、文字明暗。
+// appearanceView 是当前生效的外观：背景预设、自定义图片、明暗模式。
 type appearanceView struct {
-	Preset     string
-	ImageName  string
-	HasImage   bool
-	Tone       bgTone
-	ToneKnown  bool
-	TextChoice string // auto / dark / light
+	Preset    string
+	ImageName string
+	HasImage  bool
+	Tone      bgTone
+	ToneKnown bool
+	Mode      string // auto / light / dark
 }
 
-// appearance 读出当前生效的背景与文字明暗设置。
+// appearance 读出当前生效的背景与明暗模式设置。
 func (s *Server) appearance(ctx context.Context) appearanceView {
-	a := appearanceView{Preset: defaultPreset, TextChoice: "auto"}
+	a := appearanceView{Preset: defaultPreset, Mode: "auto"}
 
 	if v, err := s.store.GetMeta(ctx, metaBgPreset); err == nil && isPreset(v) {
 		a.Preset = v
 	}
-	if v, err := s.store.GetMeta(ctx, metaTextMode); err == nil && isTextChoice(v) {
-		a.TextChoice = v
+	if v, err := s.store.GetMeta(ctx, metaAppearance); err == nil && isAppearance(v) {
+		a.Mode = v
 	}
 
 	if name, err := s.store.GetMeta(ctx, metaBgImage); err == nil && name != "" && bgNameRe.MatchString(name) {
@@ -58,19 +59,23 @@ func (s *Server) appearance(ctx context.Context) appearanceView {
 	return a
 }
 
-// modeOf 把「用户选择」和「自动判断」合成最终落在 body 上的类名。
+// modeOf 把「用户选择的外观」和「按背景自动判断」合成最终落在 body 上的类名。
+//
+// 用户手动选主题时额外加 force-light / force-dark：手动选择可能和背景本身
+// 的亮度相反（亮色极光背景 + 暗主题），这时光换文字颜色不够，背景也要一起压暗
+// 或提亮，否则浅色字会直接落在亮背景上读不出来。
 func (a appearanceView) modeOf() string {
-	switch a.TextChoice {
-	case "dark": // 用户强制深色字 → 走亮背景那套配色
-		return "on-light"
-	case "light": // 用户强制浅色字 → 走暗背景那套配色
-		return "on-dark"
+	switch a.Mode {
+	case "light": // 亮主题：不管背景什么样，都用亮底深色字那套
+		return "on-light force-light"
+	case "dark": // 暗主题：不管背景什么样，都用暗底浅色字那套
+		return "on-dark force-dark"
 	}
 	return a.Tone.mode()
 }
 
-func isTextChoice(v string) bool {
-	return v == "auto" || v == "dark" || v == "light"
+func isAppearance(v string) bool {
+	return v == "auto" || v == "light" || v == "dark"
 }
 
 // skipNames 读出导入时要忽略的顶层文件夹名单。
@@ -113,12 +118,12 @@ func (s *Server) fillAppearance(ctx context.Context, data *pageData) {
 		data.BgImageURL = "/background/" + a.ImageName
 	}
 	data.ToneMode = a.modeOf()
-	data.TextChoice = a.TextChoice
-	switch a.TextChoice {
-	case "dark":
-		data.ToneNote = "已手动指定为深色文字。"
+	data.Appearance = a.Mode
+	switch a.Mode {
 	case "light":
-		data.ToneNote = "已手动指定为浅色文字。"
+		data.ToneNote = "已固定为亮主题。"
+	case "dark":
+		data.ToneNote = "已固定为暗主题。"
 	default:
 		data.ToneNote = a.Tone.toneText()
 	}
@@ -199,29 +204,31 @@ func flashText(code string) string {
 		return "已恢复默认背景。"
 	case "import-options":
 		return "导入选项已保存。"
-	case "text-mode":
-		return "文字颜色已保存。"
+	case "appearance":
+		return "外观已保存。"
+	case "reset-done":
+		return "已恢复出厂设置。"
 	}
 	return ""
 }
 
-// handleTextMode 保存文字明暗：自动（按背景判断）/ 强制深色 / 强制浅色。
-func (s *Server) handleTextMode(w http.ResponseWriter, r *http.Request) {
+// handleAppearance 保存外观模式：自动（按背景判断）/ 亮主题 / 暗主题。
+func (s *Server) handleAppearance(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.renderError(w, r, http.StatusBadRequest, "提交失败", "请回到设置页重试。")
 		return
 	}
-	choice := strings.TrimSpace(r.FormValue("text_mode"))
-	if !isTextChoice(choice) {
+	mode := strings.TrimSpace(r.FormValue("appearance"))
+	if !isAppearance(mode) {
 		s.renderError(w, r, http.StatusBadRequest, "没有这个选项", "请回到设置页重新选择。")
 		return
 	}
-	if err := s.store.SetMeta(r.Context(), metaTextMode, choice); err != nil {
-		log.Printf("保存文字颜色失败: %v", err)
+	if err := s.store.SetMeta(r.Context(), metaAppearance, mode); err != nil {
+		log.Printf("保存外观失败: %v", err)
 		s.renderError(w, r, http.StatusInternalServerError, "保存失败", "服务端出了点问题，请稍后重试。")
 		return
 	}
-	http.Redirect(w, r, "/settings?msg=text-mode", http.StatusSeeOther)
+	http.Redirect(w, r, "/settings?msg=appearance", http.StatusSeeOther)
 }
 
 // handleImportOptions 保存「导入时忽略的顶层文件夹」名单。
@@ -240,9 +247,22 @@ func (s *Server) handleImportOptions(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?msg=import-options", http.StatusSeeOther)
 }
 
+// exportTree 取出整棵书签树，并按「导入时忽略的顶层文件夹」名单把外壳恢复回去。
+// 导入剥掉一层、导出包回一层，往返一致，导出文件再导入不会越导越少一层。
+func (s *Server) exportTree(ctx context.Context) (*store.TreeNode, error) {
+	tree, err := s.store.ExportTree(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if names := s.skipNames(ctx); len(names) > 0 {
+		bookmarks.WrapTopLevel(tree, names[0])
+	}
+	return tree, nil
+}
+
 // handleExport 把当前全部书签导出成 Netscape HTML 供下载（不落盘）。
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
-	tree, err := s.store.ExportTree(r.Context())
+	tree, err := s.exportTree(r.Context())
 	if err != nil {
 		log.Printf("导出失败: %v", err)
 		s.renderError(w, r, http.StatusInternalServerError, "导出失败", "服务端出了点问题，请稍后重试。")

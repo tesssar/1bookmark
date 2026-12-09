@@ -5,39 +5,36 @@
   {{if .Message}}<p class="flash glass">{{.Message}}</p>{{end}}
 
   <section class="card glass">
-    <h2>书签</h2>
+    <h2>导入和导出</h2>
     <p class="hint">当前 {{.Stats.Folders}} 个文件夹、{{.Stats.Links}} 条书签。{{if .LastImport}}上次导入：{{.LastImport}}。{{end}}</p>
+
     <div class="rows">
       <a class="row" href="/export">
         <span class="row-main">导出书签<small>下载当前全部书签，浏览器可直接导入</small></span>
         <span class="chev">&#8250;</span>
       </a>
     </div>
-  </section>
 
-  <section class="card glass">
-    <h2>导入书签</h2>
-    <p>在浏览器里用「导出书签」生成 HTML 文件，然后上传。文件夹层级和原始顺序会原样保留。</p>
-    {{if or .Stats.Folders .Stats.Links}}
-    <p class="warn">再次导入会<strong>清空并覆盖</strong>现有数据，覆盖前会自动生成一份备份供你下载。</p>
-    {{else}}
-    <p class="hint">当前还没有任何书签，可以直接导入。</p>
-    {{end}}
     <form class="upload" method="post" action="/import" enctype="multipart/form-data">
       <input type="file" name="file" accept=".html,.htm,text/html" required>
       <button type="submit">上传并导入</button>
     </form>
+    <p class="hint">在浏览器里用「导出书签」生成 HTML 文件后上传。文件夹层级和原始顺序原样保留。</p>
+
+    {{if or .Stats.Folders .Stats.Links}}
+    <p class="warn">再次导入会<strong>清空并覆盖</strong>现有数据，覆盖前会自动生成一份备份供你下载。</p>
+    {{end}}
 
     <form class="stack" method="post" action="/settings/import-options">
-      <label for="skip_names">导入时忽略这些顶层文件夹</label>
+      <label for="skip_names">忽略这些顶层文件夹</label>
       <input type="text" id="skip_names" name="skip_names" value="{{.SkipNames}}" placeholder="收藏夹栏">
-      <p class="hint">多个名字用逗号分隔。Edge 导出的文件最外层会套一层「收藏夹栏」，命中的文件夹会被拆掉，里面的内容直接放到根层。</p>
+      <p class="hint">多个名字用逗号分隔。导入时，顶层命中这份名单的文件夹会被拆掉，里面的内容直接放到根层；导出时再按第一个名字把这层外壳包回去，保证导出文件重新导入时层级不变。</p>
       <button type="submit" class="ghost">保存导入选项</button>
     </form>
   </section>
 
   <section class="card glass">
-    <h2>背景</h2>
+    <h2>外观</h2>
     <form class="swatches" method="post" action="/settings/background/preset">
       {{range .Presets}}
       <button type="submit" name="preset" value="{{.Key}}" class="swatch sw-{{.Key}}{{if eq .Key $.BackgroundPreset}} on{{end}}" aria-label="{{.Name}}背景">
@@ -51,20 +48,20 @@
       <button type="submit" class="ghost">上传背景图</button>
     </form>
     {{if .HasImage}}
-    <form method="post" action="/settings/background/clear">
+    <form class="actions" method="post" action="/settings/background/clear">
       <button type="submit" class="ghost">恢复默认背景</button>
     </form>
     {{end}}
 
-    <form class="stack" method="post" action="/settings/text-mode">
-      <label for="text_mode">文字颜色</label>
-      <select id="text_mode" name="text_mode">
-        <option value="auto"{{if eq .TextChoice "auto"}} selected{{end}}>自动（按背景亮度判断）</option>
-        <option value="dark"{{if eq .TextChoice "dark"}} selected{{end}}>深色文字</option>
-        <option value="light"{{if eq .TextChoice "light"}} selected{{end}}>浅色文字</option>
+    <form class="stack" method="post" action="/settings/appearance">
+      <label for="appearance">明暗模式</label>
+      <select id="appearance" name="appearance">
+        <option value="auto"{{if eq .Appearance "auto"}} selected{{end}}>自动（按背景亮度判断）</option>
+        <option value="light"{{if eq .Appearance "light"}} selected{{end}}>亮主题</option>
+        <option value="dark"{{if eq .Appearance "dark"}} selected{{end}}>暗主题</option>
       </select>
-      <p class="hint">{{.ToneNote}}文字带光晕，深浅背景都能看清。</p>
-      <button type="submit" class="ghost">保存文字颜色</button>
+      <p class="hint">{{.ToneNote}}</p>
+      <button type="submit" class="ghost">保存明暗模式</button>
     </form>
   </section>
 
@@ -92,9 +89,20 @@
       <button type="submit" class="ghost">修改密码</button>
     </form>
 
-    <form method="post" action="/logout">
+    <form class="stack" method="post" action="/logout">
       <button type="submit" class="ghost">退出登录</button>
     </form>
+  </section>
+
+  <section class="card glass">
+    <h2>恢复出厂设置</h2>
+    <p class="hint">清空全部书签、外观设置、导入选项、图标缓存与备份文件，回到刚装好的状态。账户和当前登录状态会保留。</p>
+    <div class="rows">
+      <a class="row danger-row" href="/settings/reset">
+        <span class="row-main">恢复出厂设置<small>不可撤销</small></span>
+        <span class="chev">&#8250;</span>
+      </a>
+    </div>
   </section>
 </main>
 {{template "foot" .}}

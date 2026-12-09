@@ -20,13 +20,26 @@
   --pad-x: 16px;
   --col-w: 92px;
   --icon-w: 64px;
-  /* iOS 图标圆角约为边长的 22.5% */
-  --icon-r: 15px;
+
+  /* 圆角体系：全站只用这一套，不再出现随手写的字面量。
+     HIG 的圆角是「连续曲线」（corner curve），这里用最接近的等效值：
+     - 图标 15px ≈ 边长的 22.5%
+     - 输入框 12px 对应 iOS 文本框
+     - 卡片 / 顶栏 22px
+     - 按钮与搜索框是胶囊 */
+  --radius-icon: 15px;
+  --radius-field: 12px;
   --radius-card: 22px;
   --radius-bar: 22px;
+  --radius-pill: 999px;
 
   /* 控件尺寸：HIG 要求的最小命中区 */
   --hit: 44px;
+
+  /* 间距体系 */
+  --gap-tight: 8px;
+  --gap: 14px;
+  --gap-wide: 22px;
 }
 
 /* ---------- 配色：按背景明暗分三套 ---------- */
@@ -55,9 +68,11 @@ body.on-light {
   --warn-bg: rgba(255, 204, 0, 0.22);
   --warn-text: #6b4700;
   --sheet-dim: rgba(12, 16, 28, 0.32);
-  /* 文件夹：内容层标准材质（regular），不是液态玻璃 */
-  --folder-hi: rgba(255, 255, 255, 0.72);
-  --folder-lo: rgba(255, 255, 255, 0.42);
+  /* 图标材质：亮背景上填充要淡，靠模糊后的背景撑体积 */
+  --folder-hi: rgba(255, 255, 255, 0.42);
+  --folder-lo: rgba(255, 255, 255, 0.18);
+  --tile-sat: 190%;
+  --tile-bri: 1.06;
   color-scheme: light;
 }
 
@@ -89,8 +104,10 @@ body.on-mixed {
   --warn-bg: rgba(255, 204, 0, 0.18);
   --warn-text: #ffd66b;
   --sheet-dim: rgba(0, 0, 0, 0.5);
-  --folder-hi: rgba(255, 255, 255, 0.26);
-  --folder-lo: rgba(255, 255, 255, 0.12);
+  --folder-hi: rgba(255, 255, 255, 0.2);
+  --folder-lo: rgba(255, 255, 255, 0.08);
+  --tile-sat: 170%;
+  --tile-bri: 1.12;
   color-scheme: dark;
 }
 
@@ -104,6 +121,11 @@ body.on-mixed {
   --glass-lo: rgba(34, 34, 40, 0.7);
   --glass-sat: 110%;
   --glass-bri: 0.66;
+  /* 图标同理：混杂照片上填充要更实一点，否则亮区会把图标吃掉 */
+  --folder-hi: rgba(255, 255, 255, 0.3);
+  --folder-lo: rgba(255, 255, 255, 0.16);
+  --tile-sat: 150%;
+  --tile-bri: 0.9;
 }
 
 * { box-sizing: border-box; }
@@ -181,12 +203,19 @@ a { color: var(--link); }
     linear-gradient(160deg, #eef1f6, #d9dfe9);
 }
 
-.has-image .backdrop::after {
+/* 背景遮罩：预设渐变和自定义图片都要盖一层。
+ * 之前只给 .has-image 加，结果预设背景在暗主题下完全没被压暗，
+ * 浅色文字直接落在亮背景上读不出来。 */
+.backdrop::after {
   content: "";
   position: absolute;
   inset: 0;
   background: var(--scrim);
 }
+
+/* 用户手动选了和背景亮度相反的主题：遮罩要够狠，背景得真的暗下来 / 亮起来 */
+body.force-dark .backdrop::after { background: rgba(0, 0, 0, 0.58); }
+body.force-light .backdrop::after { background: rgba(255, 255, 255, 0.45); }
 
 /* ---------- Liquid Glass：只给控件与导航层用 ---------- */
 
@@ -234,6 +263,9 @@ a { color: var(--link); }
   padding-left: max(var(--pad-x), env(safe-area-inset-left));
   padding-right: max(var(--pad-x), env(safe-area-inset-right));
   border-radius: var(--radius-bar);
+  /* 顶栏本身就是磨砂材质，文字不需要 body 上那圈光晕。
+     不关掉的话，深色模式下 12px 的黑色柔光会在标题周围糊出一块矩形黑影。 */
+  text-shadow: none;
 }
 
 /* 返回按钮：根层渲染一个不可见占位，子层出现真实按钮时标题位置不变 */
@@ -283,7 +315,7 @@ span.back { visibility: hidden; }
   background: var(--field);
   border: 0;
   box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   outline: none;
   text-shadow: none;
 }
@@ -340,36 +372,115 @@ span.back { visibility: hidden; }
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--icon-r);
+  border-radius: var(--radius-icon);
   transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
 .tile:hover .icon { transform: translateY(-2px); }
 .tile:active .icon { transform: scale(0.94); }
 
-/* 文件夹：内容层标准材质（regular）——模糊 + 半透明，没有液态玻璃的高光环与折射 */
+/* 文件夹：Liquid Glass 材质。
+   三个特征缺一不可：背景被模糊并提饱和（材质透出背景的颜色）、
+   填充本身极淡（靠模糊后的背景而不是靠白色填充撑起体积）、
+   边缘一道镜面高光（specular edge）勾出轮廓。 */
 .icon.folder {
   color: var(--text);
   background: linear-gradient(180deg, var(--folder-hi), var(--folder-lo));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 10px 22px -14px var(--shadow);
-  backdrop-filter: saturate(160%) blur(20px);
-  -webkit-backdrop-filter: saturate(160%) blur(20px);
+  box-shadow:
+    inset 0 1px 0 0 var(--ring),
+    inset 0 0 0 1px var(--ring-dim),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 10px 22px -14px var(--shadow);
+  backdrop-filter: saturate(var(--tile-sat)) blur(26px) brightness(var(--tile-bri));
+  -webkit-backdrop-filter: saturate(var(--tile-sat)) blur(26px) brightness(var(--tile-bri));
 }
 
 .icon.folder svg { width: 30px; height: 30px; }
 
-/* 书签：实心图标，接近 iOS 主屏 App 图标的质感 */
+/* 书签：玻璃色块。颜色只做染色，体积交给模糊后的背景。
+   favicon 拉到了就盖在上面，拉不到时首字母色块原样可见。 */
 .icon.letter {
+  position: relative;
+  overflow: hidden;
   color: #fff;
   font-size: 26px;
   font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.26);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   background: linear-gradient(180deg,
-    color-mix(in srgb, var(--c) 82%, #fff) 0%,
-    var(--c) 48%,
-    color-mix(in srgb, var(--c) 88%, #000) 100%);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 10px 22px -14px var(--shadow);
+    color-mix(in srgb, var(--c) 62%, transparent) 0%,
+    color-mix(in srgb, var(--c) 48%, transparent) 48%,
+    color-mix(in srgb, var(--c) 58%, transparent) 100%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.14),
+    0 10px 22px -14px var(--shadow);
+  backdrop-filter: saturate(190%) blur(22px);
+  -webkit-backdrop-filter: saturate(190%) blur(22px);
 }
+
+.icon.letter .initial { position: relative; z-index: 0; }
+
+/* 站点图标：居中显示而不是铺满。
+ * 铺满会把玻璃底完全盖住、看起来就是一块实心图；留出四周后
+ * 材质边缘仍能透出背景，透明底的 logo 也不会被圆角切掉。 */
+.icon.letter .fav {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 13%;
+  box-sizing: border-box;
+  object-fit: contain;
+}
+
+/* 每层末尾的「新增书签」：玻璃材质 + 加号 */
+.icon.add {
+  color: var(--text);
+  background: linear-gradient(180deg, var(--folder-hi), var(--folder-lo));
+  box-shadow:
+    inset 0 1px 0 0 var(--ring),
+    inset 0 0 0 1px var(--ring-dim),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 10px 22px -14px var(--shadow);
+  backdrop-filter: saturate(var(--tile-sat)) blur(26px) brightness(var(--tile-bri));
+  -webkit-backdrop-filter: saturate(var(--tile-sat)) blur(26px) brightness(var(--tile-bri));
+}
+
+.icon.add svg { width: 28px; height: 28px; }
+
+.add-tile {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-shadow: inherit;
+}
+
+/* <dialog> 版弹窗：铺满全屏做遮罩，卡片居中 */
+dialog.sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: var(--sheet-dim);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.sheet[open] { display: flex; }
+dialog.sheet:not([open]) { display: none; }
 
 .icon.small { width: 40px; height: 40px; border-radius: 10px; font-size: 17px; flex: none; }
 
@@ -461,7 +572,7 @@ span.back { visibility: hidden; }
   font-size: 13px;
   color: var(--warn-text);
   background: var(--warn-bg);
-  border-radius: 12px;
+  border-radius: var(--radius-field);
 }
 
 .flash { margin: 0; padding: 10px 14px; font-size: 15px; border-radius: 16px; }
@@ -522,8 +633,18 @@ span.back { visibility: hidden; }
 
 .upload { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 12px; }
 
-.stack { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+/* 一组 label + 控件的纵向堆叠。gap 统一走 --gap-tight，
+   「退出登录」这种独立成组的按钮放在自己的 .stack 里，就不会贴住上一个输入框。 */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-tight);
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
 .stack label { font-size: 13px; font-weight: 500; }
+.stack .hint { margin: 0 0 4px; }
 .stack input, .stack select, .sheet-card input, .sheet-card select {
   width: 100%;
   min-height: var(--hit);
@@ -534,11 +655,23 @@ span.back { visibility: hidden; }
   background: var(--field);
   border: 0;
   box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-  border-radius: 12px;
+  border-radius: var(--radius-field);
   outline: none;
   text-shadow: none;
 }
 .stack input:focus, .stack select:focus, .sheet-card input:focus, .sheet-card select:focus { box-shadow: 0 0 0 2px var(--link); }
+
+/* select 默认带浏览器原生外观（macOS 上圆角比 input 大一圈），
+ * 关掉原生外观让它和输入框走同一套圆角，再补一个自己的箭头。 */
+.stack select, .sheet-card select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238E8E93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 12px;
+}
 
 /* ---------- 按钮 ---------- */
 
@@ -558,7 +691,7 @@ button, .btn {
   text-decoration: none;
   background: var(--link);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 14px -8px var(--shadow);
   cursor: pointer;
   text-shadow: none;
@@ -578,6 +711,11 @@ button:disabled:active { transform: none; opacity: 0.4; }
 
 /* 破坏性操作：系统红，但不做成强调按钮 */
 .danger { color: #fff; background: var(--danger); }
+
+/* 破坏性入口：文字用系统红，但仍是一整行可点的行，不是醒目的红按钮 */
+.danger-row { color: var(--danger); }
+.danger-row .row-main small { color: var(--danger); opacity: 0.75; }
+.danger-row .chev { color: var(--danger); opacity: 0.75; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
 
@@ -609,7 +747,7 @@ input[type="file"]::-webkit-file-upload-button {
   color: var(--link);
   background: var(--field);
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   /* 与 .ghost 同一组阴影，两处按钮外观一致 */
   box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   cursor: pointer;
@@ -789,7 +927,7 @@ input[type="file"]::-webkit-file-upload-button:active { transform: scale(0.97); 
   :root {
     --pad-x: 16px;
     --icon-w: 64px;
-    --icon-r: 15px;
+    --radius-icon: 15px;
   }
 
   .bar { top: 8px; margin: 8px auto 0; gap: 2px; }

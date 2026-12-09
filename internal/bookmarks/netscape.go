@@ -72,6 +72,23 @@ func SkipTopLevel(root *store.TreeNode, names []string) int {
 	return skipped
 }
 
+// WrapTopLevel 是 SkipTopLevel 的逆操作：把根层的全部内容包进一个名为 name 的顶层文件夹。
+//
+// 导入时剥掉的外壳，导出时原样恢复，这样导出的文件再导入回来层级完全一致，
+// 不会出现「每导出一次就少一层」的漂移。
+// name 为空或根层本来就是空的时什么都不做。
+func WrapTopLevel(root *store.TreeNode, name string) {
+	name = strings.TrimSpace(name)
+	if root == nil || name == "" || len(root.Children) == 0 {
+		return
+	}
+	root.Children = []*store.TreeNode{{
+		IsFolder: true,
+		Name:     name,
+		Children: root.Children,
+	}}
+}
+
 // findFirstDL 按文档顺序找第一个 <DL>，也就是最外层。
 func findFirstDL(n *html.Node) *html.Node {
 	if n.Type == html.ElementNode && n.Data == "dl" {

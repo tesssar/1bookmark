@@ -1,7 +1,7 @@
 {{template "head" .}}
 {{template "topbar" .}}
 <main class="wall">
-  {{if .Tiles}}
+  {{if not .Tiles}}<p class="empty">这一层还没有书签，点右下角的加号新增，或<a href="/settings">去设置里导入</a>。</p>{{end}}
   <div class="grid">
     {{range .Tiles}}
     {{if .IsFolder}}
@@ -16,9 +16,37 @@
     </a>
     {{end}}
     {{end}}
+
+    {{/* 每一层的最后一个格子永远是「新增书签」，点开是一个弹窗 */}}
+    <button type="button" class="tile add-tile" id="add-open" aria-haspopup="dialog">
+      <span class="icon add">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </span>
+      <span class="name">新增书签</span>
+    </button>
   </div>
-  {{else}}
-  <p class="empty">这一层还没有书签。<a href="/settings">去设置里导入</a></p>
-  {{end}}
 </main>
+
+<dialog class="sheet" id="add-sheet" aria-labelledby="add-title">
+  <form class="sheet-card glass" method="post" action="/add">
+    <h2 id="add-title">新增书签</h2>
+    <input type="hidden" name="parent" value="{{.CurrentUID}}">
+
+    <label for="add-url">网址
+      <input type="text" id="add-url" name="url" inputmode="url"
+             placeholder="https://example.com" autocomplete="off" required>
+    </label>
+    <label for="add-title-input">标题
+      <input type="text" id="add-title-input" name="title"
+             placeholder="留空则用网址" autocomplete="off" maxlength="300">
+    </label>
+
+    <div class="sheet-actions">
+      <button type="button" class="ghost" id="add-cancel">取消</button>
+      <button type="submit">添加</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/add.js" defer></script>
 {{template "foot" .}}

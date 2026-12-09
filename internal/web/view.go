@@ -71,6 +71,13 @@ type pageData struct {
 	SkipNames  string
 	LastImport string
 
+	// 账户
+	Login           bool   // 登录页（不显示顶栏）
+	Next            string // 登录后要跳回的地址
+	AccountUser     string
+	PasswordUpdated string
+	DefaultPassword bool // 还在用初始密码，设置页提示尽快改
+
 	// 管理页
 	Manage       bool
 	ManageParent string

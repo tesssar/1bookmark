@@ -113,12 +113,17 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("GET /f/{uid}", s.handleFolder)
 	s.mux.HandleFunc("GET /search", s.handleSearch)
 
+	s.mux.HandleFunc("GET /login", s.handleLoginPage)
+	s.mux.HandleFunc("POST /login", s.handleLogin)
+	s.mux.HandleFunc("POST /logout", s.handleLogout)
+
 	s.mux.HandleFunc("GET /settings", s.handleSettings)
 	s.mux.HandleFunc("POST /settings/import-options", s.handleImportOptions)
 	s.mux.HandleFunc("POST /settings/background", s.handleBackgroundUpload)
 	s.mux.HandleFunc("POST /settings/background/preset", s.handleBackgroundPreset)
 	s.mux.HandleFunc("POST /settings/background/clear", s.handleBackgroundClear)
 	s.mux.HandleFunc("POST /settings/text-mode", s.handleTextMode)
+	s.mux.HandleFunc("POST /settings/account", s.handleAccountPassword)
 	s.mux.HandleFunc("GET /background/{name}", s.handleBackgroundImage)
 
 	s.mux.HandleFunc("GET /import", s.handleImportRedirect)
@@ -137,9 +142,7 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.mux.ServeHTTP(w, r)
-}
+// ServeHTTP 在 auth.go 里：先过登录校验，再交给路由。
 
 // ---------- 页面渲染 ----------
 

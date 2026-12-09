@@ -53,6 +53,15 @@ func run() error {
 	}
 	defer st.Close()
 
+	// 首次启动：建默认账户 admin / password，并在日志里提醒尽快改密码。
+	created, err := web.EnsureAccount(context.Background(), st)
+	if err != nil {
+		return err
+	}
+	if created {
+		log.Print("已创建默认账户 admin / password —— 请登录后立刻在设置页修改密码")
+	}
+
 	handler, err := web.New(st, dataDir)
 	if err != nil {
 		return err

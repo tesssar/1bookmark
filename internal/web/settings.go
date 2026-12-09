@@ -127,6 +127,8 @@ func (s *Server) fillAppearance(ctx context.Context, data *pageData) {
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := newPageData("设置")
+	data.ShowBack = true // 左上角给一个返回，回到图标墙
+	data.BackHref = "/"
 
 	st, err := s.store.CountAll(ctx)
 	if err != nil {
@@ -143,8 +145,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data.LastImport = s.lastImportText(ctx)
+	data.AccountUser = defaultUser
+	data.DefaultPassword = IsDefaultPassword(ctx, s.store)
+	if t, err := s.store.PasswordUpdatedAt(ctx); err == nil && t > 0 {
+		data.PasswordUpdated = time.UnixMilli(t).Format("2006-01-02 15:04")
+	}
 	s.fillAppearance(ctx, data)
-	data.Message = flashText(r.URL.Query().Get("msg"))
+	data.Message = messageText(r.URL.Query().Get("msg"))
 	s.render(w, http.StatusOK, "settings.html", data)
 }
 
@@ -164,6 +171,21 @@ func (s *Server) lastImportText(ctx context.Context) string {
 		text += fmt.Sprintf("，拆掉了 %d 个顶层外壳文件夹", info.Skipped)
 	}
 	return text
+}
+
+// messageText 把重定向带回来的状态码换成提示文案。
+// 已知状态码用固定文案；改密码这类需要带具体原因的操作，直接透传原文（模板会自动转义）。
+func messageText(code string) string {
+	if code == "" {
+		return ""
+	}
+	if txt := flashText(code); txt != "" {
+		return txt
+	}
+	if utf8.RuneCountInString(code) > 60 {
+		return "操作未完成，请重试。"
+	}
+	return code
 }
 
 // flashText 把重定向带回来的状态码换成提示文案。

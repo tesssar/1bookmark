@@ -1,0 +1,23 @@
+{{template "head" .}}
+<main class="page login-page">
+  <div class="login-card glass">
+    <h1 class="login-title">1bookmark</h1>
+    <p class="hint">登录后查看你的书签</p>
+
+    {{if .Error}}<p class="warn">{{.Error}}</p>{{end}}
+
+    <form class="stack" method="post" action="/login" autocomplete="on">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <label for="username">用户名</label>
+      <input type="text" id="username" name="username" value="{{.AccountUser}}"
+             autocomplete="username" autocapitalize="none" autocorrect="off" required autofocus>
+
+      <label for="password">密码</label>
+      <input type="password" id="password" name="password"
+             autocomplete="current-password" required>
+
+      <button type="submit">登录</button>
+    </form>
+  </div>
+</main>
+{{template "foot" .}}

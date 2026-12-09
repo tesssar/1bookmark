@@ -67,5 +67,34 @@
       <button type="submit" class="ghost">保存文字颜色</button>
     </form>
   </section>
+
+  <section class="card glass">
+    <h2>账户</h2>
+    <p class="hint">当前账户 <strong>{{.AccountUser}}</strong>{{if .PasswordUpdated}}，密码最后修改于 {{.PasswordUpdated}}{{end}}。</p>
+    {{if .DefaultPassword}}
+    <p class="warn">还在用初始密码，<strong>请尽快修改</strong>。在改掉之前，不要把服务暴露到公网。</p>
+    {{end}}
+
+    <form class="stack" method="post" action="/settings/account" autocomplete="off">
+      <label for="current_password">当前密码</label>
+      <input type="password" id="current_password" name="current_password"
+             autocomplete="current-password" required>
+
+      <label for="new_password">新密码</label>
+      <input type="password" id="new_password" name="new_password"
+             autocomplete="new-password" minlength="8" required>
+      <p class="hint">至少 8 位。修改后其它设备需要重新登录。</p>
+
+      <label for="confirm_password">确认新密码</label>
+      <input type="password" id="confirm_password" name="confirm_password"
+             autocomplete="new-password" minlength="8" required>
+
+      <button type="submit" class="ghost">修改密码</button>
+    </form>
+
+    <form method="post" action="/logout">
+      <button type="submit" class="ghost">退出登录</button>
+    </form>
+  </section>
 </main>
 {{template "foot" .}}

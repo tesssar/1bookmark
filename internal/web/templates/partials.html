@@ -7,7 +7,9 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/app.css">
 {{if .HasImage}}<link rel="preload" as="image" href="{{.BgImageURL}}">
-<style>.backdrop{background-image:url("{{.BgImageURL}}")}</style>{{end}}
+{{/* 选择器必须比 app.css 里的 .bg-<预设> .backdrop (0,2,0) 更具体，
+     否则预设渐变会盖掉自定义图。用 body.has-image .backdrop (0,2,1)。 */}}
+<style>body.has-image .backdrop{background-image:url("{{.BgImageURL}}")}</style>{{end}}
 </head>
 <body class="bg-{{.BackgroundPreset}} {{.ToneMode}}{{if .HasImage}} has-image{{end}}">
 <div class="backdrop" aria-hidden="true"></div>
@@ -41,6 +43,7 @@
 {{end}}
 
 {{define "foot"}}
+{{if not .Login}}
 <footer class="foot">
   <a href="/">首页</a>
   <span class="sep">·</span>
@@ -48,6 +51,7 @@
   <span class="sep">·</span>
   <a href="/settings">设置</a>
 </footer>
+{{end}}
 </body>
 </html>
 {{end}}

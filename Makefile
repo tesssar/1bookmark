@@ -30,10 +30,12 @@ tidy:
 	rsync -av $(NAS):$(NAS_DIR)/go.sum ./
 
 # 同步代码到飞牛。排除 .git、data、备份与本地样本
+# dist 是飞牛上的编译产物目录，--delete 会把它删掉，必须排除
 sync:
 	rsync -av --delete \
-		--exclude '.git' --exclude 'data' --exclude 'backups' \
+		--exclude '.git' --exclude 'data' --exclude 'backups' --exclude 'dist' \
 		--exclude '*.db' --exclude '*.db-wal' --exclude '*.db-shm' \
+		--exclude '.DS_Store' \
 		./ $(NAS):$(NAS_DIR)/
 
 # 本地验证镜像（不打标签推送）

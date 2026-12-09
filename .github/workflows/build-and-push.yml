@@ -27,14 +27,27 @@ jobs:
           username: tesssar
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # 打 v* 标签时额外推一个同名镜像标签（tesssar/1bookmark:v0.0.1），
+      # 并把标签名作为版本号注入二进制；推 main 时只有 latest 和 sha，版本号是 dev。
+      - name: 计算镜像标签与版本号
+        id: meta
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tags=tesssar/1bookmark:latest,tesssar/1bookmark:${GITHUB_SHA},tesssar/1bookmark:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=tesssar/1bookmark:latest,tesssar/1bookmark:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            echo "version=dev" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: 构建并推送
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            tesssar/1bookmark:latest
-            tesssar/1bookmark:${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

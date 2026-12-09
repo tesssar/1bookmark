@@ -3,6 +3,10 @@
 
 FROM golang:1.27-alpine AS build
 
+# 版本号由 CI 在构建时传入（打 v* 标签时就是标签名）。
+# 不传就是 dev，本地 docker build 出来的镜像页脚会显示 dev。
+ARG VERSION=dev
+
 WORKDIR /src
 
 # 先只拷依赖清单，让依赖层能被缓存复用
@@ -12,7 +16,10 @@ RUN go mod download
 COPY . .
 
 # CGO_ENABLED=0 配合 modernc.org/sqlite，得到不依赖 glibc 的静态二进制
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/1bookmark ./cmd/1bookmark
+# -X 把版本号注入 internal/version.Version，页脚与启动日志都会显示它
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-s -w -X github.com/tesssar/1bookmark/internal/version.Version=${VERSION}" \
+    -o /out/1bookmark ./cmd/1bookmark
 
 FROM alpine:3.20
 

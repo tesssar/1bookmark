@@ -32,7 +32,24 @@ docker run -d --name 1bookmark \
 打开 `http://<主机>:8080`，用默认账户 `admin` / `password` 登录，
 **第一件事就是到「设置 → 账户」把密码改掉**，然后再导入浏览器导出的 `bookmarks.html`。
 
+镜像同时提供 `linux/amd64` 与 `linux/arm64`，`docker pull` 会自动按本机架构挑选，
+x86 服务器、树莓派、Apple Silicon 都能直接跑。
+
 用 compose 部署见 [`deploy/compose.yaml`](deploy/compose.yaml)。
+
+## 版本
+
+当前版本 **v0.0.1**。镜像标签与 git 标签一一对应：
+
+| 标签 | 说明 |
+|---|---|
+| `tesssar/1bookmark:v0.0.1` | 指定版本，行为固定，推荐生产环境用 |
+| `tesssar/1bookmark:latest` | 最新一次构建（main 分支或最新标签） |
+| `tesssar/1bookmark:<commit sha>` | 某一次提交对应的构建 |
+
+页脚会显示当前版本号。发布新版本：改完代码后 `git tag v0.0.2 && git push origin v0.0.2`，
+CI 会自动构建双架构镜像并推上同名标签，程序本身不用改任何文件
+（版本号是编译期从标签注入的）；只需要顺手把本节的版本号文字更新一下。
 
 ## 页面
 

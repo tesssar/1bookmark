@@ -19,12 +19,14 @@ import (
 	_ "time/tzdata" // 镜像里没有 tzdata，内嵌一份，保证时区能解析
 
 	"github.com/tesssar/1bookmark/internal/store"
+	"github.com/tesssar/1bookmark/internal/version"
 	"github.com/tesssar/1bookmark/internal/web"
 )
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
 	log.SetPrefix("1bookmark ")
+	log.Printf("版本 %s", version.Version)
 
 	if err := run(); err != nil {
 		log.Printf("退出: %v", err)

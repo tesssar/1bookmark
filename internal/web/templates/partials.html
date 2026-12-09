@@ -93,6 +93,10 @@ function favRetry(img) {
   <a href="{{if .CurrentUID}}/manage/f/{{.CurrentUID}}{{else}}/manage{{end}}">管理</a>
   <span class="sep">·</span>
   <a href="/settings">设置</a>
+  {{/* 版本号由编译期注入（internal/version）。本地自编的二进制是 "dev"，
+       一眼能分清正式镜像和自己编的。 */}}
+  <span class="sep">·</span>
+  <span class="ver">{{.Version}}</span>
 </footer>
 {{end}}
 </body>

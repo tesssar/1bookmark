@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/tesssar/1bookmark/internal/store"
+	"github.com/tesssar/1bookmark/internal/version"
 )
 
 // tileView 是图标墙上的一个格子，字段已经处理好，模板直接用。
@@ -106,10 +107,13 @@ type pageData struct {
 	// 管理页
 	Manage       bool
 	ManageParent string
+
+	// Version 是当前版本号（编译期注入，本地自编时为 "dev"），显示在页脚。
+	Version string
 }
 
 func newPageData(title string) *pageData {
-	return &pageData{Title: title, Presets: backgroundPresets}
+	return &pageData{Title: title, Presets: backgroundPresets, Version: version.Version}
 }
 
 // tilesFrom 把数据层的子项转成视图模型。

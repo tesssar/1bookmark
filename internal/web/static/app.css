@@ -990,6 +990,15 @@ input[type="file"] {
 
 .foot a { color: var(--sub); text-decoration: none; padding: 8px 4px; }
 
+/* 版本号：与链接同高同距，但不可点，视觉上再退一档。 */
+.foot .ver {
+  display: inline-block;
+  padding: 8px 4px;
+  color: var(--sub);
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- 书签管理 ---------- */
 
 .manage-head {

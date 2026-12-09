@@ -23,8 +23,18 @@ type tileView struct {
 	// FavURL 是书签图标的地址，后面带缓存版本号：
 	// 「刷新所有图标」之后版本号会变，浏览器就不会继续用缓存里的旧图标。
 	FavURL string
-	// Preview 是文件夹九宫格里的图标地址（最多 9 个），空切片表示文件夹里没有书签。
-	Preview []string
+	// ShowBadge 控制文件夹右上角是否显示数量角标（外观设置里可关）。
+	ShowBadge bool
+	// Preview 是文件夹九宫格里的格子（最多 9 个），空切片表示文件夹里没有书签。
+	// 每个格子自带首字母和色号，图标拉不到时退回首字母色块，而不是留一个空洞。
+	Preview []miniView
+}
+
+// miniView 是九宫格里的一个小格。
+type miniView struct {
+	FavURL  string
+	Initial string
+	Color   int
 }
 type crumbView struct {
 	UID  string
@@ -71,6 +81,7 @@ type pageData struct {
 	ToneMode         string // on-light / on-dark / on-mixed
 	ToneNote         string // 设置页里对自动判断结果的说明
 	Appearance       string // auto / light / dark
+	FolderBadge      bool   // 文件夹是否显示数量角标
 	Presets          []presetView
 
 	// 设置页
@@ -102,22 +113,30 @@ func newPageData(title string) *pageData {
 }
 
 // tilesFrom 把数据层的子项转成视图模型。
-// favVer 是图标缓存的版本号；previews 是各文件夹的九宫格预览网址（可为空）。
-func tilesFrom(children []store.Child, favVer int, previews map[string][]string) []tileView {
+// favVer 是图标缓存的版本号；previews 是各文件夹的九宫格预览（网址与标题，可为空）。
+// showBadge 控制文件夹是否显示数量角标。
+func tilesFrom(children []store.Child, favVer int, previews map[string][]store.PreviewLink, showBadge bool) []tileView {
 	out := make([]tileView, 0, len(children))
 	for _, c := range children {
 		t := tileView{
-			IsFolder: c.Kind == store.KindFolder,
-			UID:      c.UID,
-			Name:     c.Name,
-			URL:      c.URL,
-			Count:    c.Count,
+			IsFolder:  c.Kind == store.KindFolder,
+			UID:       c.UID,
+			Name:      c.Name,
+			URL:       c.URL,
+			Count:     c.Count,
+			ShowBadge: showBadge,
 		}
 		if t.IsFolder {
-			for _, u := range previews[c.UID] {
-				if h := hostOf(u); h != "" {
-					t.Preview = append(t.Preview, faviconURL(h, favVer))
+			for _, p := range previews[c.UID] {
+				h := hostOf(p.URL)
+				if h == "" {
+					continue
 				}
+				t.Preview = append(t.Preview, miniView{
+					FavURL:  faviconURL(h, favVer),
+					Initial: initialFor(p.Title, h),
+					Color:   colorFor(h),
+				})
 			}
 		} else {
 			t.Host = hostOf(c.URL)

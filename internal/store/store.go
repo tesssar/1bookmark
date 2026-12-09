@@ -60,11 +60,51 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("建表失败: %w", err)
 		}
 	}
+	// 已有数据库升级：CREATE TABLE IF NOT EXISTS 不会给旧表补列，
+	// 所以 auth.username 要单独加一次。加过就跳过，重复执行无害。
+	if err := s.ensureColumn(ctx, "auth", "username", `ALTER TABLE auth ADD COLUMN username TEXT NOT NULL DEFAULT 'admin'`); err != nil {
+		return err
+	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO meta(key, value) VALUES('schema_version', '1')
-		 ON CONFLICT(key) DO NOTHING`)
+		`INSERT INTO meta(key, value) VALUES('schema_version', '2')
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
 	if err != nil {
 		return fmt.Errorf("写入 schema_version: %w", err)
+	}
+	return nil
+}
+
+// ensureColumn 表里没有这一列就加上。SQLite 没有 IF NOT EXISTS 的 ADD COLUMN，
+// 只能先查 PRAGMA 再决定要不要执行。
+func (s *Store) ensureColumn(ctx context.Context, table, column, ddl string) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return fmt.Errorf("查询表结构[%s]: %w", table, err)
+	}
+	found := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("读取表结构[%s]: %w", table, err)
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("读取表结构[%s]: %w", table, err)
+	}
+	rows.Close() // 必须先关掉再执行 DDL：连接池只有 1 条连接
+
+	if found {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
+		return fmt.Errorf("给 %s 加列 %s: %w", table, column, err)
 	}
 	return nil
 }

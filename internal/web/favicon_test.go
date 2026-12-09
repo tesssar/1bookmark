@@ -33,7 +33,8 @@ func TestBigEnough(t *testing.T) {
 	}{
 		{"16x16 太小", 16, 16, ".png", false},
 		{"32x32 太小", 32, 32, ".png", false},
-		{"48x48 够用", 48, 48, ".png", true},
+		{"48x48 太小", 48, 48, ".png", false},
+		{"64x64 够用", 64, 64, ".png", true},
 		{"180x180 够用", 180, 180, ".png", true},
 		{"宽高不等", 64, 32, ".png", false},
 	}
@@ -49,6 +50,65 @@ func TestBigEnough(t *testing.T) {
 	if !bigEnough([]byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), ".svg") {
 		t.Fatal("SVG 应始终放行")
 	}
+
+	// 认不出尺寸的位图一律不要 —— 之前这里放行，导致 16×16 的糊图标一路畅通
+	if bigEnough([]byte("not an image at all"), ".png") {
+		t.Error("无法解析的位图不应放行")
+	}
+}
+
+// icoOf 构造一个声明了若干帧的 ICO 文件头（不含实际图像数据，足够解析尺寸）。
+func icoOf(sizes ...int) []byte {
+	var buf bytes.Buffer
+	buf.Write([]byte{0, 0})              // 保留
+	buf.Write([]byte{1, 0})              // 类型：图标
+	buf.Write([]byte{byte(len(sizes)), 0}) // 帧数
+	for _, s := range sizes {
+		b := byte(s)
+		if s >= 256 {
+			b = 0 // ICO 用 0 表示 256
+		}
+		buf.Write([]byte{b, b, 0, 0})       // 宽、高、调色板数、保留
+		buf.Write([]byte{1, 0, 32, 0})      // 平面数、位深
+		buf.Write([]byte{0, 0, 0, 0})       // 数据长度
+		buf.Write([]byte{0, 0, 0, 0})       // 数据偏移
+	}
+	return buf.Bytes()
+}
+
+func TestIcoSize(t *testing.T) {
+	cases := []struct {
+		name  string
+		data  []byte
+		want  int
+		wantOK bool
+	}{
+		{"单帧 16", icoOf(16), 16, true},
+		{"多帧取最大", icoOf(16, 32, 48), 48, true},
+		{"256 用 0 表示", icoOf(16, 256), 256, true},
+		{"空文件", nil, 0, false},
+		{"不是 ICO", []byte("PNG fake data here"), 0, false},
+		{"帧数与数据不符", icoOf(16, 32)[:20], 0, false}, // 声明 2 帧但目录项被截断
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w, h, ok := icoSize(c.data)
+			if ok != c.wantOK {
+				t.Fatalf("icoSize ok = %v, want %v", ok, c.wantOK)
+			}
+			if ok && (w != c.want || h != c.want) {
+				t.Errorf("icoSize = %dx%d, want %d", w, h, c.want)
+			}
+		})
+	}
+
+	// .ico 必须真的走尺寸把关，不能像以前那样因为「解析失败」而放行
+	if bigEnough(icoOf(16, 32), ".ico") {
+		t.Error("16/32 的 ICO 不应通过 bigEnough")
+	}
+	if !bigEnough(icoOf(16, 180), ".ico") {
+		t.Error("含 180 帧的 ICO 应通过 bigEnough")
+	}
 }
 
 func TestParseLargestSize(t *testing.T) {
@@ -58,10 +118,11 @@ func TestParseLargestSize(t *testing.T) {
 	}{
 		{"32x32", 32},
 		{"16x16 32x32 64x64", 64},
-		{"any", 512},
+		{"any", 0}, // any 只说明「任意尺寸」，不等于真的大
 		{"", 0},
 		{"garbage", 0},
 		{"192x192", 192},
+		{"any 64x64", 64},
 	}
 	for _, c := range cases {
 		if got := parseLargestSize(c.in); got != c.want {
@@ -73,6 +134,10 @@ func TestParseLargestSize(t *testing.T) {
 func TestIconScore(t *testing.T) {
 	if iconScore("mask-icon", "", "") != 0 {
 		t.Error("mask-icon 是单色 SVG，不适合铺满，应被排除")
+	}
+	// 百度那种 rel="icon" ... mask 的写法同样要排除
+	if iconScore("icon mask", "any", "") != 0 {
+		t.Error("带 mask 的 icon 应被排除")
 	}
 	if iconScore("icon", "", "") == 0 {
 		t.Error("普通 icon 应被接受")

@@ -47,6 +47,7 @@ const (
 	metaBgImage    = "background_image"
 	metaBgTone     = "background_tone"
 	metaAppearance = "appearance_mode"
+	metaFolderBadge = "folder_badge"
 	metaLastImport = "last_import"
 	// metaFaviconVer 是图标缓存的版本号：每次「刷新所有图标」加一，
 	// 图标地址带上它，浏览器就不会继续用缓存里的旧图标。
@@ -131,6 +132,7 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("POST /settings/background/preset", s.handleBackgroundPreset)
 	s.mux.HandleFunc("POST /settings/background/clear", s.handleBackgroundClear)
 	s.mux.HandleFunc("POST /settings/appearance", s.handleAppearance)
+	s.mux.HandleFunc("POST /settings/folder-badge", s.handleFolderBadge)
 	s.mux.HandleFunc("POST /settings/account", s.handleAccountPassword)
 	s.mux.HandleFunc("GET /settings/reset", s.handleResetPage)
 	s.mux.HandleFunc("POST /settings/reset", s.handleReset)
@@ -226,7 +228,7 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 		}
 	}
 	data.Crumbs = crumbsFrom(crumbs)
-	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), s.folderPreviews(ctx, uid))
+	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), s.folderPreviews(ctx, uid), s.folderBadge(ctx))
 	data.CurrentUID = uid
 	s.render(w, http.StatusOK, "wall.html", data)
 }
@@ -246,7 +248,7 @@ func (s *Server) faviconVersion(ctx context.Context) int {
 
 // folderPreviews 取当前层各文件夹的九宫格预览；拿不到就返回空表，
 // 文件夹图标退回成普通的玻璃文件夹，不影响页面。
-func (s *Server) folderPreviews(ctx context.Context, uid string) map[string][]string {
+func (s *Server) folderPreviews(ctx context.Context, uid string) map[string][]store.PreviewLink {
 	previews, err := s.store.FolderPreviews(ctx, uid, 9)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {

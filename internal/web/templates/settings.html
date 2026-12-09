@@ -71,30 +71,46 @@
       <p class="hint">{{.ToneNote}}</p>
       <button type="submit" class="ghost">保存主题</button>
     </form>
+
+    <form class="stack" method="post" action="/settings/folder-badge">
+      <label class="switch">
+        <input type="checkbox" name="badge" value="on"{{if .FolderBadge}} checked{{end}}>
+        <span>显示文件夹数量角标</span>
+      </label>
+      <p class="hint">关掉后文件夹右上角不再显示里面的书签数量。</p>
+      <button type="submit" class="ghost">保存</button>
+    </form>
   </section>
 
   <section class="card glass">
     <h2>账户</h2>
-    <p class="hint">当前账户 <strong>{{.AccountUser}}</strong>{{if .PasswordUpdated}}，密码最后修改于 {{.PasswordUpdated}}{{end}}。</p>
+    <p class="hint">当前账户 <strong>{{.AccountUser}}</strong>{{if .PasswordUpdated}}，密码最后修改于 {{.PasswordUpdated}}{{end}}。用户名和密码都可以在下面改。</p>
     {{if .DefaultPassword}}
     <p class="warn">还在用初始密码，<strong>请尽快修改</strong>。在改掉之前，不要把服务暴露到公网。</p>
     {{end}}
 
     <form class="stack" method="post" action="/settings/account" autocomplete="off">
+      <label for="account_username">用户名</label>
+      <input type="text" id="account_username" name="username" value="{{.AccountUser}}"
+             autocomplete="username" autocapitalize="none" autocorrect="off"
+             minlength="2" maxlength="32" required>
+      <p class="hint">2-32 个字符，只能用字母、数字、下划线、连字符和点。</p>
+
       <label for="current_password">当前密码</label>
       <input type="password" id="current_password" name="current_password"
              autocomplete="current-password" required>
+      <p class="hint">改用户名或密码都要先验证当前密码。</p>
 
       <label for="new_password">新密码</label>
       <input type="password" id="new_password" name="new_password"
-             autocomplete="new-password" minlength="8" required>
-      <p class="hint">至少 8 位。修改后其它设备需要重新登录。</p>
+             autocomplete="new-password" minlength="8">
+      <p class="hint">至少 8 位。只改用户名的话这里留空。修改后其它设备需要重新登录。</p>
 
       <label for="confirm_password">确认新密码</label>
       <input type="password" id="confirm_password" name="confirm_password"
-             autocomplete="new-password" minlength="8" required>
+             autocomplete="new-password" minlength="8">
 
-      <button type="submit" class="ghost">修改密码</button>
+      <button type="submit" class="ghost">保存账户设置</button>
     </form>
 
     <form class="stack" method="post" action="/logout">

@@ -46,9 +46,12 @@ CREATE TABLE IF NOT EXISTS favicons (
 );
 CREATE INDEX IF NOT EXISTS idx_favicons_lru ON favicons(last_used_at);
 
--- 密码保护（阶段二启用；现在建表）
+-- 账户：用户名与密码都存这里。
+-- 早期版本用户名是代码里的常量 admin，现在存进库里，为多用户留出余地。
+-- 已有数据库升级时由 store 层补列（见 auth.go 的 ensureUsernameColumn）。
 CREATE TABLE IF NOT EXISTS auth (
   id            INTEGER PRIMARY KEY CHECK (id = 1),
+  username      TEXT    NOT NULL DEFAULT 'admin',
   password_hash TEXT    NOT NULL,
   updated_at    INTEGER NOT NULL
 );

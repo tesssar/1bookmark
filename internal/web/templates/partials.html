@@ -19,11 +19,10 @@
 <header class="bar glass">
   {{if .ShowBack}}<a class="back" href="{{.BackHref}}" aria-label="返回">&#8249;</a>{{else}}<span class="back" aria-hidden="true"></span>{{end}}
   <nav class="crumbs" aria-label="当前位置">
-    {{/* 品牌位用主 logo 裁出的横条当按钮。浅色 / 深色各一张，
-         由 CSS 按 body 上的 on-dark / on-mixed 切换，文字始终看得清。 */}}
+    {{/* 品牌位直接把主 logo 裁成圆角按钮（保留原图浅灰底，不抠图）：
+         实底在深浅两种主题下都清晰，不会因为透明而发虚。 */}}
     <a class="brand" href="/" aria-label="1bookmark 首页">
-      <img class="brand-light" src="/static/brand-light.png" alt="1bookmark" width="342" height="96">
-      <img class="brand-dark" src="/static/brand-dark.png" alt="" aria-hidden="true" width="342" height="96">
+      <img src="/static/brand.png" alt="1bookmark" width="354" height="96">
     </a>
     {{range .Crumbs}}<span class="sep">&#8250;</span><a href="/f/{{.UID}}">{{.Name}}</a>{{end}}
   </nav>
@@ -39,16 +38,23 @@
 
 {{define "tile"}}
 {{if .IsFolder}}
-{{/* 文件夹：里面直接放书签的九宫格预览（Safari 的做法）；没有书签时退回玻璃文件夹图标。 */}}
+{{/* 文件夹：里面直接放书签的九宫格预览（Safari 的做法）；没有书签时退回玻璃文件夹图标。
+     每个小格自带首字母色块，图标拉不到时退回首字母而不是留一个洞。 */}}
 <span class="icon folder{{if .Preview}} has-preview{{end}}">
   {{if .Preview}}
   <span class="mini">
-    {{range .Preview}}<img class="mini-fav" src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}
+    {{range .Preview}}
+    <span class="mini-cell c{{.Color}}">
+      <span class="initial">{{.Initial}}</span>
+      <img class="mini-fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
+           onload="this.parentNode.classList.add('has-fav')" onerror="this.remove()">
+    </span>
+    {{end}}
   </span>
   {{else}}
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.4a2 2 0 0 1 1.5.7l1 1.3a1 1 0 0 0 .8.4h6.3A2.5 2.5 0 0 1 21 9.9v7.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
   {{end}}
-  {{if gt .Count 0}}<span class="badge">{{.Count}}</span>{{end}}
+  {{if and .ShowBadge (gt .Count 0)}}<span class="badge">{{.Count}}</span>{{end}}
 </span>
 {{else}}
 {{/* 域名图标：拉到后整块铺满图标位并隐藏首字母（加 has-fav 类）。
@@ -68,7 +74,9 @@
 <footer class="foot">
   <a href="/">首页</a>
   <span class="sep">·</span>
-  <a href="/manage">管理</a>
+  {{/* 管理入口要跟着当前层级走：在子目录里点「管理」应该管这一层，
+       而不是跳回根层重新找。ManageParent 在管理页上就是当前所在层级。 */}}
+  <a href="{{if .CurrentUID}}/manage/f/{{.CurrentUID}}{{else}}/manage{{end}}">管理</a>
   <span class="sep">·</span>
   <a href="/settings">设置</a>
 </footer>

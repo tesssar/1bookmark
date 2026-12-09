@@ -134,10 +134,16 @@ func (s *Store) Children(ctx context.Context, parentUID string) ([]Child, error)
 	return out, nil
 }
 
-// FolderPreviews 为当前层每个文件夹取前 limit 条直接子书签的网址，
+// PreviewLink 是文件夹九宫格里的一条书签：网址用来取图标，标题用来取首字母。
+type PreviewLink struct {
+	URL   string
+	Title string
+}
+
+// FolderPreviews 为当前层每个文件夹取前 limit 条直接子书签，
 // 供文件夹图标做九宫格预览（做法与 Safari 一致：文件夹图标上直接露出里面的站点图标）。
 // parentUID 为空串表示根层。文件夹不存在时返回 ErrNotFound。
-func (s *Store) FolderPreviews(ctx context.Context, parentUID string, limit int) (map[string][]string, error) {
+func (s *Store) FolderPreviews(ctx context.Context, parentUID string, limit int) (map[string][]PreviewLink, error) {
 	if limit <= 0 || limit > 24 {
 		limit = 9
 	}
@@ -157,8 +163,8 @@ func (s *Store) FolderPreviews(ctx context.Context, parentUID string, limit int)
 	}
 	args = append(args, limit)
 	query := fmt.Sprintf(`
-		SELECT folder_uid, url FROM (
-			SELECT f.uid AS folder_uid, l.url AS url,
+		SELECT folder_uid, url, title FROM (
+			SELECT f.uid AS folder_uid, l.url AS url, l.title AS title,
 			       ROW_NUMBER() OVER (PARTITION BY l.folder_id ORDER BY l.sort_order, l.id) AS rn
 			FROM links l JOIN folders f ON f.id = l.folder_id
 			WHERE l.deleted_at IS NULL AND f.deleted_at IS NULL AND %s
@@ -170,13 +176,14 @@ func (s *Store) FolderPreviews(ctx context.Context, parentUID string, limit int)
 	}
 	defer rows.Close()
 
-	out := make(map[string][]string)
+	out := make(map[string][]PreviewLink)
 	for rows.Next() {
-		var uid, url string
-		if err := rows.Scan(&uid, &url); err != nil {
+		var uid string
+		var p PreviewLink
+		if err := rows.Scan(&uid, &p.URL, &p.Title); err != nil {
 			return nil, fmt.Errorf("读取文件夹预览: %w", err)
 		}
-		out[uid] = append(out[uid], url)
+		out[uid] = append(out[uid], p)
 	}
 	return out, rows.Err()
 }

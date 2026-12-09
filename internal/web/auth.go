@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -15,9 +16,9 @@ import (
 	"github.com/tesssar/1bookmark/internal/store"
 )
 
-// 登录保护：默认账户、登录页、会话 Cookie、改密码。
+// 登录保护：默认账户、登录页、会话 Cookie、改账户。
 //
-// 单用户设计：用户名固定为 admin，只有密码可以改。
+// 用户名与密码都存在数据库里（早期版本用户名是代码里的常量 admin）。
 
 const (
 	sessionCookie = "1bookmark_session"
@@ -34,7 +35,30 @@ const (
 
 	minPasswordLen = 8
 	maxPasswordLen = 128
+
+	minUsernameLen = 2
+	maxUsernameLen = 32
 )
+
+// usernameRe 限定用户名的字符范围：字母、数字、下划线、连字符、点。
+// 不允许空格与控制字符，避免登录时首尾空白造成「明明输对了却登不上」。
+var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+
+// cleanUsername 校验用户名。返回可直接入库的形式。
+func cleanUsername(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	n := len([]rune(name))
+	if n < minUsernameLen {
+		return "", userError("用户名至少 2 个字符。")
+	}
+	if n > maxUsernameLen {
+		return "", userError("用户名最多 32 个字符。")
+	}
+	if !usernameRe.MatchString(name) {
+		return "", userError("用户名只能用字母、数字、下划线、连字符和点。")
+	}
+	return name, nil
+}
 
 // EnsureAccount 保证库里有一个账户；没有就用默认的 admin / password 建一个。
 // 返回是否新建。
@@ -50,7 +74,7 @@ func EnsureAccount(ctx context.Context, st *store.Store) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := st.SetPassword(ctx, string(hash)); err != nil {
+	if err := st.SetCredentials(ctx, defaultUser, string(hash)); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -65,14 +89,23 @@ func IsDefaultPassword(ctx context.Context, st *store.Store) bool {
 	return bcrypt.CompareHashAndPassword([]byte(h), []byte(defaultPassword)) == nil
 }
 
-// ResetAccountToDefault 把账户恢复成刚装好的样子：用户名固定是 admin，
+// ResetAccountToDefault 把账户恢复成刚装好的样子：用户名回到 admin，
 // 密码回到默认的 password。恢复出厂设置时调用。
 func ResetAccountToDefault(ctx context.Context, st *store.Store) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(defaultPassword), bcryptCost)
 	if err != nil {
 		return err
 	}
-	return st.SetPassword(ctx, string(hash))
+	return st.SetCredentials(ctx, defaultUser, string(hash))
+}
+
+// currentUsername 读出当前用户名；读不到时退回默认值，不让页面因此报错。
+func (s *Server) currentUsername(ctx context.Context) string {
+	u, err := s.store.Username(ctx)
+	if err != nil || u == "" {
+		return defaultUser
+	}
+	return u
 }
 
 // ---------- 鉴权 ----------
@@ -181,7 +214,6 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	data.Login = true
 	data.Next = safeNext(r.URL.Query().Get("next"))
 	data.Error = loginErrorText(r.URL.Query().Get("err"))
-	data.AccountUser = defaultUser
 	s.render(w, http.StatusOK, "login.html", data)
 }
 
@@ -280,8 +312,17 @@ func (s *Server) checkCredentials(ctx context.Context, user, pass string) (bool,
 	if err != nil {
 		return false, err
 	}
+	// 先比密码再比用户名：密码不对时两者都要跑完 bcrypt，
+	// 只有密码对、用户名不对时才多一次字符串比较。
 	match := bcrypt.CompareHashAndPassword([]byte(hash), []byte(pass)) == nil
-	return match && user == defaultUser, nil
+	if !match {
+		return false, nil
+	}
+	name, err := s.store.Username(ctx)
+	if err != nil {
+		return false, err
+	}
+	return user == name, nil
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +333,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// ---------- 改密码 ----------
+// ---------- 改账户（用户名与密码） ----------
 
 func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -303,36 +344,58 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 	cur := r.FormValue("current_password")
 	next := r.FormValue("new_password")
 	confirm := r.FormValue("confirm_password")
+	newName := strings.TrimSpace(r.FormValue("username"))
 
 	fail := func(msg string) {
 		http.Redirect(w, r, "/settings?msg="+url.QueryEscape(msg), http.StatusSeeOther)
 	}
 
-	if cur == "" || next == "" || confirm == "" {
-		fail("请把三项都填上。")
+	if cur == "" {
+		fail("请填写当前密码。")
 		return
 	}
-	if len([]rune(next)) < minPasswordLen {
-		fail("新密码至少 8 位。")
-		return
+
+	// 用户名留空表示不改；填了就必须合法
+	if newName != "" {
+		cleaned, err := cleanUsername(newName)
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		newName = cleaned
+	} else {
+		newName, _ = s.store.Username(ctx)
 	}
-	if len([]rune(next)) > maxPasswordLen {
-		fail("新密码太长了。")
-		return
-	}
-	if next != confirm {
-		fail("两次输入的新密码不一致。")
-		return
-	}
-	if next == cur {
-		fail("新密码不能和现在的一样。")
-		return
+
+	// 密码三项都留空 = 只改用户名
+	changingPassword := next != "" || confirm != ""
+	if changingPassword {
+		if next == "" || confirm == "" {
+			fail("改密码要把新密码和确认都填上。")
+			return
+		}
+		if len([]rune(next)) < minPasswordLen {
+			fail("新密码至少 8 位。")
+			return
+		}
+		if len([]rune(next)) > maxPasswordLen {
+			fail("新密码太长了。")
+			return
+		}
+		if next != confirm {
+			fail("两次输入的新密码不一致。")
+			return
+		}
+		if next == cur {
+			fail("新密码不能和现在的一样。")
+			return
+		}
 	}
 
 	hash, err := s.store.PasswordHash(ctx)
 	if err != nil {
 		log.Printf("读取密码哈希失败: %v", err)
-		s.renderError(w, r, http.StatusInternalServerError, "修改失败", "服务端出了点问题，请稍后重试。")
+		s.renderError(w, r, http.StatusInternalServerError, "修改失败", "服务端出了点问题，请稍后再试。")
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(cur)) != nil {
@@ -340,15 +403,25 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !changingPassword {
+		if err := s.store.SetUsername(ctx, newName); err != nil {
+			log.Printf("写入用户名失败: %v", err)
+			s.renderError(w, r, http.StatusInternalServerError, "修改失败", "服务端出了点问题，请稍后再试。")
+			return
+		}
+		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("用户名已修改为 "+newName+"。"), http.StatusSeeOther)
+		return
+	}
+
 	newHash, err := bcrypt.GenerateFromPassword([]byte(next), bcryptCost)
 	if err != nil {
 		log.Printf("生成密码哈希失败: %v", err)
-		s.renderError(w, r, http.StatusInternalServerError, "修改失败", "服务端出了点问题，请稍后重试。")
+		s.renderError(w, r, http.StatusInternalServerError, "修改失败", "服务端出了点问题，请稍后再试。")
 		return
 	}
-	if err := s.store.SetPassword(ctx, string(newHash)); err != nil {
-		log.Printf("写入密码哈希失败: %v", err)
-		s.renderError(w, r, http.StatusInternalServerError, "修改失败", "服务端出了点问题，请稍后重试。")
+	if err := s.store.SetCredentials(ctx, newName, string(newHash)); err != nil {
+		log.Printf("写入账户失败: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "修改失败", "服务端出了点问题，请稍后再试。")
 		return
 	}
 
@@ -364,5 +437,5 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSessionCookie(w, r, token, exp)
-	http.Redirect(w, r, "/settings?msg="+url.QueryEscape("密码已修改，其它设备需要重新登录。"), http.StatusSeeOther)
+	http.Redirect(w, r, "/settings?msg="+url.QueryEscape("账户已修改，其它设备需要重新登录。"), http.StatusSeeOther)
 }

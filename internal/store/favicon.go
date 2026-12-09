@@ -54,10 +54,15 @@ func (s *Store) SaveFavicon(ctx context.Context, f Favicon) error {
 }
 
 // TouchFavicon 把某条记录标记为刚刚用过，LRU 淘汰时它会被排到最后。
+//
+// 只在距离上次更新超过一天时才真写库：图标墙一次请求几十个图标，
+// 每次打开页面都把这几十行 UPDATE 一遍毫无意义（LRU 只需要「大概多久没用过」，
+// 天级粒度足够），还会让 SQLite 一直有写事务在排队。
 func (s *Store) TouchFavicon(ctx context.Context, host string) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE favicons SET last_used_at = ? WHERE host = ?`,
-		time.Now().UnixMilli(), host)
+		`UPDATE favicons SET last_used_at = ?
+		 WHERE host = ? AND last_used_at < ?`,
+		time.Now().UnixMilli(), host, time.Now().Add(-24*time.Hour).UnixMilli())
 	if err != nil {
 		return fmt.Errorf("更新 favicon 使用时间[%s]: %w", host, err)
 	}

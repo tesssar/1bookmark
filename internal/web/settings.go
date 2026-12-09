@@ -119,6 +119,7 @@ func (s *Server) fillAppearance(ctx context.Context, data *pageData) {
 	}
 	data.ToneMode = a.modeOf()
 	data.Appearance = a.Mode
+	data.FolderBadge = s.folderBadge(ctx)
 	switch a.Mode {
 	case "light":
 		data.ToneNote = "已固定为浅色模式。"
@@ -127,6 +128,15 @@ func (s *Server) fillAppearance(ctx context.Context, data *pageData) {
 	default:
 		data.ToneNote = a.Tone.toneText()
 	}
+}
+
+// folderBadge 读出「文件夹数量角标」开关。没记录过就默认打开。
+func (s *Server) folderBadge(ctx context.Context) bool {
+	v, err := s.store.GetMeta(ctx, metaFolderBadge)
+	if err != nil {
+		return true
+	}
+	return v != "off"
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +160,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data.LastImport = s.lastImportText(ctx)
-	data.AccountUser = defaultUser
+	data.AccountUser = s.currentUsername(ctx)
 	data.DefaultPassword = IsDefaultPassword(ctx, s.store)
 	if t, err := s.store.PasswordUpdatedAt(ctx); err == nil && t > 0 {
 		data.PasswordUpdated = time.UnixMilli(t).Format("2006-01-02 15:04")
@@ -206,6 +216,8 @@ func flashText(code string) string {
 		return "导入选项已保存。"
 	case "appearance":
 		return "主题已保存。"
+	case "badge":
+		return "角标设置已保存。"
 	case "reset-done":
 		return "已恢复出厂设置，账户回到初始的 admin / password。"
 	}
@@ -229,6 +241,25 @@ func (s *Server) handleAppearance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/settings?msg=appearance", http.StatusSeeOther)
+}
+
+// handleFolderBadge 保存「文件夹数量角标」开关。
+func (s *Server) handleFolderBadge(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "提交失败", "请回到设置页重试。")
+		return
+	}
+	// 复选框不勾选时表单里根本没有这个字段，所以「不在」就是关
+	value := "on"
+	if r.FormValue("badge") != "on" {
+		value = "off"
+	}
+	if err := s.store.SetMeta(r.Context(), metaFolderBadge, value); err != nil {
+		log.Printf("保存角标开关失败: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "保存失败", "服务端出了点问题，请稍后再试。")
+		return
+	}
+	http.Redirect(w, r, "/settings?msg=badge", http.StatusSeeOther)
 }
 
 // handleImportOptions 保存「导入时忽略的顶层文件夹」名单。

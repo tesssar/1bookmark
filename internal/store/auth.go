@@ -29,6 +29,32 @@ func (s *Store) HasAccount(ctx context.Context) (bool, error) {
 	return n > 0, nil
 }
 
+// Username 读出当前用户名。库里没有账户时返回 ErrNoAccount。
+func (s *Store) Username(ctx context.Context) (string, error) {
+	var u string
+	err := s.db.QueryRowContext(ctx, `SELECT username FROM auth WHERE id = 1`).Scan(&u)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNoAccount
+	}
+	if err != nil {
+		return "", fmt.Errorf("读取用户名: %w", err)
+	}
+	return u, nil
+}
+
+// SetUsername 写入或覆盖用户名。
+func (s *Store) SetUsername(ctx context.Context, username string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO auth(id, username, password_hash, updated_at) VALUES(1, ?, '', ?)
+		 ON CONFLICT(id) DO UPDATE SET username   = excluded.username,
+		                                 updated_at = excluded.updated_at`,
+		username, time.Now().UnixMilli())
+	if err != nil {
+		return fmt.Errorf("写入用户名: %w", err)
+	}
+	return nil
+}
+
 // PasswordHash 读出当前密码的 bcrypt 哈希。
 func (s *Store) PasswordHash(ctx context.Context) (string, error) {
 	var h string
@@ -45,12 +71,26 @@ func (s *Store) PasswordHash(ctx context.Context) (string, error) {
 // SetPassword 写入或覆盖密码哈希。
 func (s *Store) SetPassword(ctx context.Context, hash string) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO auth(id, password_hash, updated_at) VALUES(1, ?, ?)
+		`INSERT INTO auth(id, username, password_hash, updated_at) VALUES(1, 'admin', ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET password_hash = excluded.password_hash,
 		                                 updated_at   = excluded.updated_at`,
 		hash, time.Now().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("写入密码哈希: %w", err)
+	}
+	return nil
+}
+
+// SetCredentials 同时写入用户名与密码哈希（改账户信息时用，保证只成功一半时不留脏数据）。
+func (s *Store) SetCredentials(ctx context.Context, username, hash string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO auth(id, username, password_hash, updated_at) VALUES(1, ?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET username      = excluded.username,
+		                                 password_hash = excluded.password_hash,
+		                                 updated_at    = excluded.updated_at`,
+		username, hash, time.Now().UnixMilli())
+	if err != nil {
+		return fmt.Errorf("写入账户: %w", err)
 	}
 	return nil
 }

@@ -311,32 +311,24 @@ span.back { visibility: hidden; }
 .crumbs a:last-child { color: var(--text); font-weight: 600; }
 .crumbs .sep, .foot .sep { color: var(--sub); opacity: 0.7; }
 
-/* 品牌位：主 logo 裁出的横条。做成按钮，点击回根层。
-   两张图叠在一起，按 body 上的主题类切换 —— 品牌条里的文字是烧进图里的，
-   不能靠 CSS 变量改色，所以必须备两张。 */
+/* 品牌位：主 logo 直接裁成的圆角按钮，点击回根层。
+   图自带浅灰实底和圆角，不需要再设背景与圆角。 */
 .brand {
   flex: none;
   display: flex;
   align-items: center;
-  height: var(--hit);
-  padding: 0 6px;
-  border-radius: 10px;
+  border-radius: 9px;
   text-decoration: none;
-  transition: background 0.15s ease;
+  transition: transform 0.15s ease, opacity 0.15s ease;
 }
-.brand:hover { background: var(--field); }
+.brand:hover { opacity: 0.86; }
+.brand:active { transform: scale(0.97); }
 .brand img {
   display: block;
-  /* 高度跟着触控目标走，宽度按 342:96 的原始比例自动算 */
-  height: 26px;
+  /* 高度跟着触控目标走，宽度按 354:96 的原始比例自动算 */
+  height: 34px;
   width: auto;
 }
-/* 选择器要带上 .brand img 才压得住上面那条 (0,1,1) 的 display:block */
-.brand img.brand-dark { display: none; }
-body.on-dark .brand img.brand-light,
-body.on-mixed .brand img.brand-light { display: none; }
-body.on-dark .brand img.brand-dark,
-body.on-mixed .brand img.brand-dark { display: block; }
 
 .search { flex: none; position: relative; }
 
@@ -467,13 +459,44 @@ body.on-mixed .brand img.brand-dark { display: block; }
   align-content: start;
 }
 
-.icon.folder .mini-fav {
-  width: 100%;
+/* 一个小格：自带首字母色块做底，图标拉到了就盖在上面。
+   没有这一层的话九宫格会塌成一行，角标也会跟着跑偏。 */
+.icon.folder .mini-cell {
+  position: relative;
   aspect-ratio: 1;
-  object-fit: cover;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 24%;
-  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  text-shadow: none;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--c) 62%, transparent) 0%,
+    color-mix(in srgb, var(--c) 48%, transparent) 48%,
+    color-mix(in srgb, var(--c) 58%, transparent) 100%);
 }
+
+.icon.folder .mini-cell .initial {
+  position: relative;
+  z-index: 0;
+}
+
+.icon.folder .mini-fav {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+/* 图标到位后首字母让位（模板 onload 时加的类） */
+.icon.folder .mini-cell.has-fav .initial { display: none; }
 
 /* 书签：玻璃色块。颜色只做染色，体积交给模糊后的背景。
    注意这里不能加 overflow: hidden —— 管理页的复选框是 top:-9px 挂在图标
@@ -547,17 +570,25 @@ body.on-mixed .brand img.brand-dark { display: block; }
 /* 「新增书签」是 <button>，会匹配到全局 button, .btn 的 background / border /
  * box-shadow / min-height / padding —— 必须逐项重置掉，否则图标外面会多出
  * 一圈主按钮的投影和内高光。
- * width: 100% 也不能少：按钮默认按内容收缩，图标用 min(--icon-w, 100%) 时
- * 会比同一行的其它图标小一圈。 */
+ *
+ * 布局属性（flex-direction / align-items / gap）也要自己再写一遍：
+ * <button> 的 UA 默认样式里 display 是 inline-block，切成 flex 之后
+ * flex-direction 仍回到默认的 row，而 .tile 那条规则的 column 只对
+ * <a class="tile"> 生效。结果图标和文字横着排，整个格子比同行矮一截。 */
 .add-tile {
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   justify-self: stretch;
   min-height: 0;
+  margin: 0;
   padding: 0;
   font: inherit;
   font-size: inherit;
   font-weight: inherit;
+  line-height: inherit;
   color: inherit;
   background: none;
   border: 0;
@@ -565,8 +596,14 @@ body.on-mixed .brand img.brand-dark { display: block; }
   box-shadow: none;
   cursor: pointer;
   text-shadow: inherit;
+  -webkit-appearance: none;
+  appearance: none;
 }
 .add-tile:active { transform: none; opacity: 1; }
+
+/* 图标边长与同行书签完全一致：直接用列宽的百分比，不走 min(--icon-w, 100%)，
+   避免按钮的收缩行为让 100% 参照到更窄的容器。 */
+.add-tile .icon.add { width: var(--icon-w); }
 
 /* <dialog> 版弹窗：铺满全屏做遮罩，卡片居中 */
 dialog.sheet {
@@ -710,6 +747,14 @@ dialog.sheet:not([open]) { display: none; }
   text-align: center;
 }
 
+/* 登录页顶部的图标：主 logo 缩小后居中。它本身透明底、自带圆角，不用再设背景。 */
+.login-logo {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 12px;
+}
+
 .login-card .hint { text-align: center; margin: 0 0 4px; }
 .login-card .warn { margin: 12px 0 0; }
 .login-card .stack { border-top: 0; margin-top: 18px; padding-top: 0; gap: 6px; }
@@ -768,6 +813,29 @@ dialog.sheet:not([open]) { display: none; }
 }
 .stack label { font-size: 13px; font-weight: 500; }
 .stack .hint { margin: 0 0 4px; }
+
+/* 开关行：勾选框 + 文字横排。
+   必须盖掉上面 .stack input 的 width:100% / min-height / padding，
+   否则复选框会被撑成整行高的大方块。 */
+.stack .switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 400;
+  cursor: pointer;
+  min-height: var(--hit);
+}
+.stack .switch input[type="checkbox"] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--link);
+  cursor: pointer;
+}
 .stack input, .stack select, .sheet-card input, .sheet-card select {
   width: 100%;
   min-height: var(--hit);
@@ -1040,13 +1108,17 @@ input[type="file"] {
 .sheet-error { margin: 0; font-size: 13px; color: var(--danger); }
 .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* ---------- 窄屏：一行四个图标，比例照 Safari「个人收藏」 ---------- */
+/* ---------- 移动端：一行四个图标，比例照 Safari「个人收藏」 ---------- */
 
 /* HIG > Layout：按可用宽度选布局，不按设备型号。
  * Safari 的个人收藏在 iPhone 上一直是「一行 4 个」，图标随屏幕变宽而变大
  * （小屏约 64pt，Pro Max 上明显更大），名字用 12pt 居中。
- * 这里按同一套比例来：列数定死 4，图标取列宽的 72%，不再按固定像素。 */
-@media (max-width: 700px) {
+ * 这里按同一套比例来：列数定死 4，图标取列宽的 72%，不再按固定像素。
+ *
+ * 断点取 920px：手机横屏（iPhone Pro Max 横过来约 932px）也要保持 4 列。
+ * 之前是 700px，手机横过来就落回桌面的 auto-fill，一行挤到 7 个、图标缩得很小。
+ * 桌面端不受影响 —— 920px 以上仍是原来的固定列宽自动排列。 */
+@media (max-width: 920px) {
   :root {
     --pad-x: 16px;
     --icon-w: 72%;

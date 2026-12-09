@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -49,6 +50,10 @@ const (
 	faviconCacheMax    = 50 << 20 // 缓存总量上限 50 MB，超了就按 LRU 淘汰
 	faviconFetchers    = 8        // 同时最多 8 个站点在拉取
 	faviconMissTTL     = 7 * 24 * time.Hour
+
+	// faviconMinSize 是能接受的最小图标边长。
+	// 图标位在手机上约 62px、桌面约 64px，低于这个数铺满后肉眼可见的糊。
+	faviconMinSize = 64
 )
 
 // hostRe 只放行形如 example.com 或 a.b.example.co.uk 的域名，
@@ -374,12 +379,16 @@ func (f *faviconFetcher) fetch(ctx context.Context, host string) (store.Favicon,
 
 // tryFetch 优先拿高分辨率图标，拿不到就退回 /favicon.ico。
 //
-// 顺序很关键：/favicon.ico 通常只有 16×16 或 32×32，铺到 64px 以上的图标位上会糊。
-// 之前是先试 /favicon.ico 且成功就直接返回，等于永远拿不到 apple-touch-icon。
+// 候选按「分辨率从高到低」排：
+//  1. 首页 HTML 里声明的图标（apple-touch-icon 180×180、带 sizes 的大图标、SVG）
+//  2. 固定路径 /apple-touch-icon.png —— 很多站点（apple.com 就是典型）首页里
+//     根本没有任何 icon 声明，但这个路径照样有 180×180 的图标
+//  3. /favicon.ico 兜底，通常只有 16×16 或 32×32
+//
+// 之前只做 1 和 3，于是 apple.com 这类站点永远拿不到高清图标。
 //
 // 首页 HTML 往往又大又慢，串行试下来会把整个时间预算吃光，连兜底都没机会。
-// 所以两者并行发起：首页限时解析，能给出高分辨率图标就用它，否则用已经在飞的
-// /favicon.ico —— 总耗时不超过首页那一个子预算。
+// 所以首页与固定路径并行发起，各自限时；总耗时不超过最慢的那一个子预算。
 func (f *faviconFetcher) tryFetch(ctx context.Context, host string) ([]byte, string, error) {
 	base := "https://" + host + "/"
 
@@ -390,11 +399,18 @@ func (f *faviconFetcher) tryFetch(ctx context.Context, host string) ([]byte, str
 	}
 	icoCh := make(chan result, 1)
 	pageCh := make(chan result, 1)
+	touchCh := make(chan result, 1)
 
 	// 兜底图标先发出去，一直在路上
 	go func() {
 		d, ct, err := f.fetchOne(ctx, base+"favicon.ico")
 		icoCh <- result{d, ct, err}
+	}()
+
+	// 固定路径的 apple-touch-icon：不经 HTML，直接要
+	go func() {
+		d, ct, err := f.fetchOne(ctx, base+"apple-touch-icon.png")
+		touchCh <- result{d, ct, err}
 	}()
 
 	// 首页单独限时
@@ -405,6 +421,7 @@ func (f *faviconFetcher) tryFetch(ctx context.Context, host string) ([]byte, str
 		pageCh <- result{p, ct, err}
 	}()
 
+	// 首页里声明的图标：按打分从高到低试，最多试 faviconMaxCandidates 个
 	page := <-pageCh
 	if page.err == nil && strings.Contains(page.ctype, "html") {
 		for _, iconURL := range findIconLinks(page.data, base) {
@@ -416,7 +433,15 @@ func (f *faviconFetcher) tryFetch(ctx context.Context, host string) ([]byte, str
 		}
 	}
 
-	// 首页没给出够大的图标，用兜底。这一步不要求分辨率 —— 有个低分辨率的也比没有强。
+	// 固定路径的 apple-touch-icon（不要求 homepage 成功）
+	touch := <-touchCh
+	if touch.err == nil && len(touch.data) > 0 {
+		if ext := extForType(touch.ctype, touch.data); ext != "" && bigEnough(touch.data, ext) {
+			return touch.data, touch.ctype, nil
+		}
+	}
+
+	// 都拿不到够大的，用兜底。这一步不要求分辨率 —— 有个低分辨率的也比没有强。
 	ico := <-icoCh
 	if ico.err == nil && len(ico.data) > 0 {
 		return ico.data, ico.ctype, nil
@@ -428,16 +453,71 @@ func (f *faviconFetcher) tryFetch(ctx context.Context, host string) ([]byte, str
 }
 
 // bigEnough 判断图标实际像素是否够用。SVG 没有固定像素，永远放行。
-// 低于 48px 的图标铺满后一片模糊，宁可继续找下一个候选。
+// 低于 faviconMinSize 的图标铺满后一片模糊，宁可继续找下一个候选。
+//
+// .ico 必须单独解析：Go 标准库不认 ICO 格式，image.DecodeConfig 直接报错。
+// 之前这里把「解析失败」当成放行，于是 16×16 的 .ico 一路畅通，
+// 高分辨率的 apple-touch-icon 根本没机会被试到。
 func bigEnough(data []byte, ext string) bool {
 	if ext == ".svg" {
 		return true
 	}
+	w, h, ok := imageSize(data)
+	if !ok {
+		return false // 认不出尺寸的位图一律不要，免得又混进一个糊的
+	}
+	return w >= faviconMinSize && h >= faviconMinSize
+}
+
+// imageSize 读出图标的实际像素尺寸。PNG/JPEG/GIF/WebP 交给标准库，
+// ICO 自己解析文件头（见 icoSize）。
+func imageSize(data []byte) (int, int, bool) {
+	if w, h, ok := icoSize(data); ok {
+		return w, h, true
+	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return true // 解不出来就不拦，交给后面按类型存
+		return 0, 0, false
 	}
-	return cfg.Width >= 48 && cfg.Height >= 48
+	return cfg.Width, cfg.Height, true
+}
+
+// icoSize 解析 ICO 文件头，取出里面最大那帧的边长。
+//
+// ICO 结构：6 字节文件头（保留 2 + 类型 2 + 帧数 2），之后每帧一个 16 字节目录项：
+// 宽(1) 高(1) 调色板数(1) 保留(1) 平面数(2) 位深(2) 数据长度(4) 数据偏移(4)。
+// 宽高为 0 表示 256 —— 这是 ICO 的约定，1 字节放不下 256。
+func icoSize(data []byte) (int, int, bool) {
+	if len(data) < 6 || data[0] != 0 || data[1] != 0 {
+		return 0, 0, false
+	}
+	typ := binary.LittleEndian.Uint16(data[2:4])
+	if typ != 1 && typ != 2 { // 1 = 图标，2 = 光标
+		return 0, 0, false
+	}
+	count := int(binary.LittleEndian.Uint16(data[4:6]))
+	if count == 0 || len(data) < 6+16*count {
+		return 0, 0, false
+	}
+
+	best := 0
+	for i := 0; i < count; i++ {
+		entry := data[6+16*i:]
+		w, h := int(entry[0]), int(entry[1])
+		if w == 0 {
+			w = 256
+		}
+		if h == 0 {
+			h = 256
+		}
+		if w > best {
+			best = w
+		}
+		if h > best {
+			best = h
+		}
+	}
+	return best, best, true
 }
 
 // findIconLinks 从 HTML 里挑出图标地址，按「分辨率从高到低」排好返回。
@@ -515,8 +595,9 @@ func findIconLinks(page []byte, base string) []string {
 
 // iconScore 给一个 <link rel=...> 打分，分数越高越优先。0 表示不要。
 func iconScore(rel, sizes, typ string) int {
-	// 掩码图标（Safari pinned tab 用的单色 SVG）不适合铺满，直接排除
-	if strings.Contains(rel, "mask-icon") {
+	// 掩码图标（Safari pinned tab 用的单色 SVG）不适合铺满，直接排除。
+	// 要同时认 rel="mask-icon" 和百度的 rel="icon" ... mask 两种写法。
+	if strings.Contains(rel, "mask-icon") || strings.Contains(rel, "mask") {
 		return 0
 	}
 
@@ -540,12 +621,16 @@ func iconScore(rel, sizes, typ string) int {
 }
 
 // parseLargestSize 从 sizes="32x32 64x64" 里取最大的那个边长。
+//
+// sizes="any" 只说明「任意尺寸」，不等于真的很大 —— 它常见于 SVG 和
+// 声明了 mask 的图标。给 any 记 512 会让一个实际只有 16px 的图标排在
+// apple-touch-icon 前面，所以这里按 0 处理，交给后面的类型判断。
 func parseLargestSize(sizes string) int {
 	best := 0
 	for _, part := range strings.Fields(sizes) {
 		part = strings.ToLower(part)
 		if part == "any" {
-			return 512 // 矢量或任意尺寸
+			continue
 		}
 		sep := strings.Index(part, "x")
 		if sep <= 0 {

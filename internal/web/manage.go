@@ -115,6 +115,7 @@ func (s *Server) renderManage(w http.ResponseWriter, r *http.Request, uid string
 	data := newPageData("管理书签")
 	data.Manage = true
 	data.ManageParent = uid
+	data.CurrentUID = uid
 	data.BackHref = "/manage"
 	data.ShowBack = true
 	if len(crumbs) > 0 {
@@ -124,7 +125,7 @@ func (s *Server) renderManage(w http.ResponseWriter, r *http.Request, uid string
 		}
 	}
 	data.Crumbs = crumbsFrom(crumbs)
-	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), s.folderPreviews(ctx, uid))
+	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), s.folderPreviews(ctx, uid), s.folderBadge(ctx))
 	s.render(w, http.StatusOK, "manage.html", data)
 }
 

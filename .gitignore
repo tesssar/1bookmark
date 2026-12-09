@@ -69,3 +69,8 @@ favicon-cache/
 *.pem
 *.key
 secrets/
+
+# --- 1bookmark: 私有素材，绝不入库 ---
+# logo 原始设计稿（主logo.PNG 等）。正式资源是 internal/web/static/logo.png，
+# 仓库里只需要那一张；原始素材只留在本地，删了就找不回来。
+/icons/

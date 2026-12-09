@@ -21,7 +21,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/net/html"
@@ -50,12 +49,21 @@ const (
 	faviconCacheMax    = 50 << 20 // 缓存总量上限 50 MB，超了就按 LRU 淘汰
 	faviconFetchers    = 8        // 同时最多 8 个站点在拉取
 
-	// 后台抓取的排队预算与在途上限。
-	// 一次打开页面可能同时触发几十个域名的后台抓取，只有 8 个能真正发出去，
-	// 其余的排队等。这里给排队留 30 秒、同时最多挂 64 个 —— 超出的直接放弃，
-	// 下次打开页面再补，不会因为一个页面把后台堆成几百个 goroutine。
-	faviconQueueTimeout = 30 * time.Second
-	faviconMaxPending   = 64
+	// 一次抓取最多试 3 次，每次之间隔 3 秒。
+	//
+	// 用户的要求是：导入/新增书签后先显示首字符图标，然后在后台刷新；
+	// 刷新最多试 3 次，每次隔 3 秒；成功就固化进数据不再刷新，
+	// 失败就永久保留首字符图标，不再重试。
+	//
+	// 为什么不无限重试：很多机器根本没有境外网络，x.com / google.com 这类站点
+	// 永远连不上。每次打开页面都把超时重烧一遍，会把浏览器的连接占满，页面像卡死一样。
+	//
+	// 注意「间隔 3 秒」是 worker 两轮之间的间隔，不在单次抓取内部 ——
+	// 详见 favicon_worker.go 里的说明。
+	faviconMaxAttempts  = 3
+	faviconRetryDelay   = 3 * time.Second
+	faviconBatchSize    = 32           // 一轮最多领多少个域名
+	faviconAttemptBudget = 30 * time.Second // 单次尝试的总预算（排队 + 网络请求）
 
 	// faviconMinSize 是能接受的最小图标边长。
 	// 图标位在手机上约 62px、桌面约 64px，低于这个数铺满后肉眼可见的糊。
@@ -72,25 +80,17 @@ type faviconFetcher struct {
 	store  *store.Store
 	client *http.Client
 	sem    chan struct{} // 并发闸门
-	mu     sync.Mutex
-	flight map[string]*faviconCall // 同一域名同时只有一个请求在飞
-}
-
-type faviconCall struct {
-	done chan struct{}
-	rec  store.Favicon
-	err  error
 }
 
 func newFaviconFetcher(st *store.Store, dataDir string) *faviconFetcher {
 	f := &faviconFetcher{
-		dir:    filepath.Join(dataDir, "favicons"),
-		store:  st,
-		sem:    make(chan struct{}, faviconFetchers),
-		flight: make(map[string]*faviconCall),
+		dir:   filepath.Join(dataDir, "favicons"),
+		store: st,
+		sem:   make(chan struct{}, faviconFetchers),
 	}
 
 	dialer := &net.Dialer{Timeout: faviconTimeout, KeepAlive: 30 * time.Second}
+
 	transport := &http.Transport{
 		// 关键：连接前校验实际要连的 IP，防止 DNS 先返回公网地址过校验、
 		// 真正连接时又换成内网地址的重绑定攻击。
@@ -168,12 +168,11 @@ func isPublicIP(ip net.IP) bool {
 
 // handleFavicon 输出某个域名的图标。
 //
-// 关键：**这个接口绝不等网络**。命中磁盘缓存就直接给文件；没命中就交给后台去抓，
-// 当前请求立刻返回 404，浏览器先退回首字母色块（模板里隔一会儿会重试一次）。
+// 关键：**这个接口绝不等网络**。命中磁盘缓存就直接给文件；
+// 没命中就立刻回 404，浏览器那边显示首字符图标（模板里用 CSS 兜底，不显示破图），
+// 后台 worker 会自己去抓。
 //
-// 之前是「没命中就当场去抓」，而容器直连不了境外站点时每个域名都要烧满 6 秒超时，
-// Safari 同域只有 6 条连接，全被这些永远连不上的请求占住，
-// 打开一个子目录就像卡死一样。页面的导航不该被第三方站点的网络状况绑架。
+// 抓取成功后再打开页面，图标就在了 —— 页面不会等网络，也不会显示破碎的图标。
 func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
 	host := strings.ToLower(strings.TrimSpace(r.PathValue("host")))
 	if len(host) > 253 || !hostRe.MatchString(host) {
@@ -186,14 +185,9 @@ func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
 		log.Printf("读 favicon[%s] 缓存失败: %v", host, err)
 	}
 	if !known || rec.Status != "ok" {
-		// 从来没抓过 → 交给后台去抓；
-		// 之前抓失败过 → 按「失败即停止」规则不再重试，只有「刷新所有图标」能重来。
-		//
-		// 两种情况都立刻回 404，必须 no-store —— 否则这个 404 会被浏览器按启发式
-		// 规则缓存住，以后真抓到了也永远显示不出来。
-		if !known {
-			s.favicons.warm(host)
-		}
+		// 没抓到过（pending）或已判死（failed）：都不给图。
+		// 必须是 no-store —— 否则这个 404 会被浏览器按启发式规则缓存住，
+		// 以后真抓到了也永远显示不出来。
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
@@ -252,7 +246,11 @@ func (s *Server) handleFaviconRefresh(w http.ResponseWriter, r *http.Request) {
 		log.Printf("更新图标版本号失败: %v", err)
 	}
 
-	go s.prefetchFavicons(hosts)
+	// 重新排队所有域名：状态回到 pending，后台 worker 重新抓一遍。
+	if err := s.store.QueueFavicons(ctx, hosts); err != nil {
+		log.Printf("重新排队 favicon 失败: %v", err)
+	}
+	s.faviconWorker.wake()
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(hosts)})
 }
@@ -272,36 +270,7 @@ func uniqueHosts(urls []string) []string {
 	return out
 }
 
-// prefetchFavicons 后台把清单里的域名重新抓一遍。
-// 并发由两处闸门控制：这里一道，fetcher 内部还有一道，不会把出口打满。
-func (s *Server) prefetchFavicons(hosts []string) {
-	sem := make(chan struct{}, faviconFetchers)
-	var wg sync.WaitGroup
-	for _, h := range hosts {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(host string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			ctx, cancel := context.WithTimeout(context.Background(), faviconTimeout)
-			defer cancel()
-			if _, err := s.favicons.get(ctx, host); err != nil {
-				log.Printf("重新抓取 favicon[%s] 失败: %v", host, err)
-			}
-		}(h)
-	}
-	wg.Wait()
-	log.Printf("刷新图标完成，共 %d 个域名", len(hosts))
-}
-
 // cached 只查库，绝不发网络请求。第二个返回值表示「这个域名有没有记录」。
-//
-// 失败记录（miss / error）**永久有效，不再重试**：
-// 1bookmark 面向大众部署，很多机器根本没有境外网络，x.com / google.com 这类站点
-// 永远连不上。如果失败后还按 TTL 重试，每次打开页面都要把 6 秒超时重新烧一遍，
-// 还会把浏览器的连接占满，页面像卡死一样。
-// 所以规则是：抓一次，失败就认了，交给首字母色块；想重来就点「刷新所有图标」，
-// 那条路径会先整库清空记录（ClearFavicons），等于给所有域名一次重新抓的机会。
 func (f *faviconFetcher) cached(ctx context.Context, host string) (store.Favicon, bool, error) {
 	rec, ok, err := f.store.FaviconStatus(ctx, host)
 	if err != nil || !ok {
@@ -311,133 +280,71 @@ func (f *faviconFetcher) cached(ctx context.Context, host string) (store.Favicon
 	return rec, true, nil
 }
 
-// warm 后台抓取一个域名，不阻塞调用方。同一个域名同时只有一个请求在飞，
-// 重复调用直接忽略（页面上一堆图标同时触发也不会打爆出口）。
-func (f *faviconFetcher) warm(host string) {
-	f.mu.Lock()
-	if _, ok := f.flight[host]; ok {
-		f.mu.Unlock()
-		return
-	}
-	if len(f.flight) >= faviconMaxPending {
-		f.mu.Unlock()
-		return // 在途的已经够多了，这个域名下次打开页面再补
-	}
-	call := &faviconCall{done: make(chan struct{})}
-	f.flight[host] = call
-	f.mu.Unlock()
-
-	go func() {
-		// 用独立的 context：请求早就返回了，不能让请求的取消把后台抓取掐掉。
-		// 排队预算比单次抓取预算长，排队等到的域名才有机会真正发出去。
-		ctx, cancel := context.WithTimeout(context.Background(), faviconQueueTimeout)
-		defer cancel()
-		rec, err := f.fetch(ctx, host)
-
-		f.mu.Lock()
-		call.rec, call.err = rec, err
-		delete(f.flight, host)
-		f.mu.Unlock()
-		close(call.done)
-	}()
-}
-
-// get 取缓存，没有记录就拉取。同一域名并发只发一个请求。
-// 只给后台任务（刷新所有图标）用；HTTP 请求走 cached + warm。
+// fetchWithRetry 已移除：重试的编排搬到后台 worker 那边去了。
 //
-// 已经有记录就直接返回（包括失败记录）：失败即停止，不重试。
-// 「刷新所有图标」会先把记录整库清空，所以走这条路径时该抓的照样会抓。
-func (f *faviconFetcher) get(ctx context.Context, host string) (store.Favicon, error) {
-	if rec, known, err := f.cached(ctx, host); err != nil {
-		return store.Favicon{}, err
-	} else if known {
-		return rec, nil
-	}
-
-	// 单飞：同一个域名的并发请求合并成一次网络请求。
-	f.mu.Lock()
-	if call, ok := f.flight[host]; ok {
-		f.mu.Unlock()
-		select {
-		case <-call.done:
-			return call.rec, call.err
-		case <-ctx.Done():
-			return store.Favicon{}, ctx.Err()
-		}
-	}
-	call := &faviconCall{done: make(chan struct{})}
-	f.flight[host] = call
-	f.mu.Unlock()
-
-	rec, err := f.fetch(ctx, host)
-
-	f.mu.Lock()
-	call.rec, call.err = rec, err
-	delete(f.flight, host)
-	f.mu.Unlock()
-	close(call.done)
-
-	return rec, err
-}
-
-// save 写一条缓存记录。
+// 之前把「3 次尝试 × 3 秒间隔」塞在一次函数调用里，结果是：
+// 一个域名的总预算被前面的域名排队吃掉，真正落到它头上的往往只有一次尝试；
+// 更糟的是中途一超时就直接返回，失败记录从没落盘，状态永远卡在 pending ——
+// 下一轮又被重新挑中，于是每个打不通的站点被无限重试。
 //
-// 必须用脱离抓取 context 的新 context：抓取失败时原 ctx 基本已经超时，
-// 拿它去写库会被立刻取消，失败记录就永远存不下来 —— 于是每次打开页面
-// 都要重新去连这些永远连不上的站点，页面被拖死（这就是子目录卡顿的根因）。
-func (f *faviconFetcher) save(ctx context.Context, rec store.Favicon) {
-	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err := f.store.SaveFavicon(saveCtx, rec); err != nil {
-		log.Printf("写入 favicon[%s] 记录失败: %v", rec.Host, err)
-	}
-}
+// 现在改成：worker 每轮对每个域名只试一次，轮与轮之间隔 3 秒，
+// 尝试次数记在库里。这样「3 次每次隔 3 秒」才是真的，
+// 而且进程重启也不会把计数清零。
 
-// fetch 真正去目标站点要图标。
-func (f *faviconFetcher) fetch(ctx context.Context, host string) (store.Favicon, error) {
+// fetchOnce 抓一次图标。
+//
+// 只负责「这一次尝试」：抓到了返回文件名与大小，没抓到返回错误。
+// 写库由 worker 结算（见 store.FinishFaviconAttempt）——
+// 这里不碰数据库，免得中途失败就把状态提前定死。
+//
+// 「最多 3 次、每次隔 3 秒」的编排也在 worker 那边（见 favicon_worker.go）：
+// 之所以不塞进这里，是因为重试必须跟着同一个域名走，中间还得等 3 秒 ——
+// 把等待放在函数内部会让调用方的批次全部卡住。
+func (f *faviconFetcher) fetchOnce(ctx context.Context, host string) (string, int64, error) {
+	start := time.Now()
+
 	// 并发闸门：同时最多 faviconFetchers 个站点在拉取。
+	//
+	// defer 释放必须写在 select 之后，不能塞进 case 分支里 ——
+	// defer 属于整个函数，不属于分支。写在分支里的后果是：
+	// 走 ctx.Done() 那条路（没拿到闸门）的 goroutine 照样会执行 `<-f.sem`，
+	// 等于从 channel 里"偷"走一个正被别人占着的槽位。等真正的持有者要释放时，
+	// channel 已经空了，它的 `<-f.sem` 就永久阻塞 ——
+	// 闸门会一个一个地被偷光，最后所有抓取都卡在等闸门上，整批超时。
+	//
+	// 这个 bug 从第一版就在：表现是「每次打开网页，图标一片破碎，然后慢慢刷出来」。
 	select {
-	case f.sem <- struct{}{}:
-		defer func() { <-f.sem }()
+	case <-f.sem:
 	case <-ctx.Done():
-		return store.Favicon{}, ctx.Err()
+		return "", 0, ctx.Err()
 	}
+	defer func() { <-f.sem }()
+	semWait := time.Since(start)
 
 	ctx, cancel := context.WithTimeout(ctx, faviconTimeout)
 	defer cancel()
 
-	rec := store.Favicon{Host: host, Status: "miss"}
-
 	data, ctype, err := f.tryFetch(ctx, host)
-	if err != nil || len(data) == 0 {
-		if err != nil {
-			log.Printf("拉取 favicon[%s] 失败: %v", host, err)
-			rec.Status = "error"
-		}
-		// 取不到也要记一笔，避免每次打开页面都重试。
-		f.save(ctx, rec)
-		return rec, nil
+	if err != nil {
+		// 失败时带上分段耗时：等闸门多久、真正抓了多久。
+		// 两者一比就能看出是排队排的还是站点慢。
+		log.Printf("favicon[%s] 抓取失败（等闸门 %s，抓取 %s）: %v",
+			host, semWait.Round(time.Millisecond), time.Since(start).Round(time.Millisecond), err)
+		return "", 0, err
 	}
 
 	ext := extForType(ctype, data)
 	if ext == "" {
-		rec.Status = "error"
-		f.save(ctx, rec)
-		return rec, nil
+		return "", 0, errors.New("无法识别图标格式")
 	}
 	if err := os.MkdirAll(f.dir, 0o750); err != nil {
-		return store.Favicon{}, fmt.Errorf("创建 favicon 目录: %w", err)
+		return "", 0, fmt.Errorf("创建 favicon 目录: %w", err)
 	}
 	name := host + ext
 	path := filepath.Join(f.dir, name)
 	if err := os.WriteFile(path, data, 0o640); err != nil {
-		return store.Favicon{}, fmt.Errorf("写入 favicon 文件: %w", err)
+		return "", 0, fmt.Errorf("写入 favicon 文件: %w", err)
 	}
-
-	rec.File = name
-	rec.Bytes = int64(len(data))
-	rec.Status = "ok"
-	f.save(ctx, rec)
 
 	// 写完顺手做一次淘汰，别让缓存无限增长。
 	if victims, err := f.store.EvictFavicons(ctx, faviconCacheMax); err == nil {
@@ -447,7 +354,7 @@ func (f *faviconFetcher) fetch(ctx context.Context, host string) (store.Favicon,
 			}
 		}
 	}
-	return rec, nil
+	return name, int64(len(data)), nil
 }
 
 // tryFetch 优先拿高分辨率图标，拿不到就退回 /favicon.ico。

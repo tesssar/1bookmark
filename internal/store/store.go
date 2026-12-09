@@ -65,6 +65,15 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "auth", "username", `ALTER TABLE auth ADD COLUMN username TEXT NOT NULL DEFAULT 'admin'`); err != nil {
 		return err
 	}
+	// favicons.attempts 记录重试次数。旧库没有这列，补上（默认 0）。
+	if err := s.ensureColumn(ctx, "favicons", "attempts", `ALTER TABLE favicons ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	// favicons.last_attempt_at 记录上次尝试抓取的时刻，用来排队与排序：
+	// 刚试过的域名排在最后，避免一轮里被反复挑中。
+	if err := s.ensureColumn(ctx, "favicons", "last_attempt_at", `ALTER TABLE favicons ADD COLUMN last_attempt_at INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO meta(key, value) VALUES('schema_version', '2')
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`)

@@ -276,23 +276,22 @@ body.force-light .backdrop::after { background: rgba(255, 255, 255, 0.45); }
   text-shadow: none;
 }
 
-/* 返回按钮：根层渲染一个不可见占位，子层出现真实按钮时标题位置不变 */
+/* 返回按钮：只在子层级出现，尺寸比齿轮略小，避免抢过品牌位的注意力。
+   根层不渲染这个元素（见 partials.html），所以品牌位天然与第一个书签左对齐。 */
 .back {
   flex: none;
-  width: var(--hit);
-  height: var(--hit);
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26px;
+  font-size: 22px;
   line-height: 1;
   color: var(--link);
   text-decoration: none;
   border-radius: 50%;
   text-shadow: none;
 }
-
-span.back { visibility: hidden; }
 
 .back:hover, .gear:hover { background: var(--field); }
 
@@ -329,7 +328,49 @@ span.back { visibility: hidden; }
   height: 34px;
 }
 
+/* 搜索框：收起时是一个圆形放大镜按钮，聚焦或已有内容时展开成完整输入框。
+   桌面端与手机端保持一致 —— 两套尺寸会让顶栏在不同设备上看起来像两个产品。
+   占位文字收起时透明，只露出放大镜 —— 靠 :placeholder-shown 判断有没有内容。 */
 .search { flex: none; position: relative; }
+
+.search input {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  font: inherit;
+  font-size: 15px;
+  color: transparent;
+  caret-color: transparent;
+  background-color: var(--field);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 17px 17px;
+  border: 0;
+  box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  border-radius: var(--radius-pill);
+  outline: none;
+  text-shadow: none;
+  transition: width 0.22s ease, padding 0.22s ease;
+}
+
+.search input::placeholder { color: transparent; }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.search input:focus,
+.search input:not(:placeholder-shown) {
+  width: 180px;
+  padding: 0 14px 0 34px;
+  color: var(--text);
+  caret-color: auto;
+  background-position: 12px center;
+}
+
+.search input:focus { box-shadow: 0 0 0 2px var(--link); }
+
+.search input:focus::placeholder,
+.search input:not(:placeholder-shown)::placeholder { color: var(--sub); }
 
 /* 实时筛选面板：挂在搜索框下方。
  * 盖在页面内容之上，必须比普通玻璃更实 —— 否则底下的文字会透上来和结果叠在一起。
@@ -354,24 +395,6 @@ span.back { visibility: hidden; }
 .live .count { margin: 2px 4px 8px; }
 .live .empty { margin: 6px 4px 10px; }
 
-.search input {
-  width: 180px;
-  min-height: 36px;
-  padding: 6px 14px;
-  font: inherit;
-  font-size: 15px;
-  color: var(--text);
-  background: var(--field);
-  border: 0;
-  box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  border-radius: var(--radius-pill);
-  outline: none;
-  text-shadow: none;
-}
-
-.search input::placeholder { color: var(--sub); }
-.search input:focus { box-shadow: 0 0 0 2px var(--link); }
-
 .gear {
   flex: none;
   width: var(--hit);
@@ -384,6 +407,32 @@ span.back { visibility: hidden; }
 }
 
 .gear svg { width: 21px; height: 21px; }
+
+/* 编辑按钮：紧挨在齿轮左边，尺寸与齿轮一致。
+   它是「管理」的新入口 —— 页脚精简之后，管理改从这里进。
+   按钮是个表单提交控件，要先把 button 的 UA 样式清干净，
+   才能跟齿轮长得一模一样（否则会变成蓝色胶囊）。 */
+.edit-form { flex: none; display: inline-flex; }
+
+.edit {
+  flex: none;
+  width: var(--hit);
+  height: var(--hit);
+  min-height: var(--hit);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--sub);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.edit svg { width: 21px; height: 21px; }
+
+.edit-form .edit:hover { background: var(--field); }
 
 /* ---------- 图标墙（内容层） ---------- */
 
@@ -573,11 +622,18 @@ span.back { visibility: hidden; }
  * 布局属性（flex-direction / align-items / gap）也要自己再写一遍：
  * <button> 的 UA 默认样式里 display 是 inline-block，切成 flex 之后
  * flex-direction 仍回到默认的 row，而 .tile 那条规则的 column 只对
- * <a class="tile"> 生效。结果图标和文字横着排，整个格子比同行矮一截。 */
+ * <a class="tile"> 生效。结果图标和文字横着排，整个格子比同行矮一截。
+ *
+ * justify-content: flex-start 同样必须写：<button> 的内容默认在按钮盒子里
+ * 垂直居中，而 <a class="tile"> 是顶部对齐。同一行里只要有一个书签的名字
+ * 换成两行，行高就被撑高，「新增书签」的图标会被顶下去 8px ——
+ * 表现为某些层级里加号跟旁边的书签没对齐（根目录、常用），另一些层级
+ * 名字都只有一行、行高没变，看着就齐了（影音）。 */
 .add-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
   justify-self: stretch;
@@ -990,6 +1046,15 @@ input[type="file"] {
 
 .foot a { color: var(--sub); text-decoration: none; padding: 8px 4px; }
 
+/* 页脚只剩品牌与版本号。品牌名与版本号都不做成链接 ——
+   页脚不再承担导航，导航入口在顶栏。 */
+.foot-brand {
+  display: inline-block;
+  padding: 8px 4px;
+  color: var(--sub);
+  font-weight: 600;
+}
+
 /* 版本号：与链接同高同距，但不可点，视觉上再退一档。 */
 .foot .ver {
   display: inline-block;
@@ -1009,6 +1074,33 @@ input[type="file"] {
 }
 
 .manage-head .count { flex: 1; margin: 0; }
+
+/* 编辑模式顶部的「取消 / 完成」。
+   按 iOS 的做法是纯文字按钮：「完成」用系统蓝加重，「取消」用次要灰，
+   两者都不做胶囊底，也不用主按钮那套投影。 */
+.manage-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.manage-form { display: inline-flex; }
+
+.manage-head-actions .manage-btn {
+  min-height: var(--hit);
+  padding: 0 6px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sub);
+  background: transparent;
+  box-shadow: none;
+}
+
+.manage-head-actions .manage-btn.done {
+  color: var(--link);
+  font-weight: 600;
+}
 
 .manage-tile {
   cursor: default;
@@ -1170,36 +1262,12 @@ input[type="file"] {
   }
   .crumbs { font-size: 14px; }
 
-  /* 搜索框在手机上收成一个圆形放大镜按钮，和图标的圆角体系一致；
-     聚焦或已经输入内容时才展开成完整搜索框。
-     占位文字收起时透明，只露出放大镜 —— 靠 :placeholder-shown 判断有没有内容。 */
-  .search { flex: none; }
-  .search input {
-    width: 36px;
-    height: 36px;
-    min-height: 36px;
-    padding: 0;
-    color: transparent;
-    caret-color: transparent;
-    background-color: var(--field);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: 17px 17px;
-    transition: width 0.22s ease, padding 0.22s ease;
-  }
-  .search input::placeholder { color: transparent; }
-  .search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+  /* 搜索框在手机上与桌面端一致：收起是圆形放大镜，聚焦才展开。
+     展开宽度按视口收窄一点，避免顶栏挤掉品牌位。 */
   .search input:focus,
   .search input:not(:placeholder-shown) {
     width: min(190px, 48vw);
-    padding: 0 14px 0 34px;
-    color: var(--text);
-    caret-color: auto;
-    background-position: 12px center;
   }
-  .search input:focus::placeholder,
-  .search input:not(:placeholder-shown)::placeholder { color: var(--sub); }
 
   .grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

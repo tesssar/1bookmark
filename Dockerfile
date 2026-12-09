@@ -11,6 +11,11 @@ WORKDIR /src
 
 # 先只拷依赖清单，让依赖层能被缓存复用
 COPY go.mod go.sum ./
+
+# Go 依赖走国内代理。默认的 proxy.golang.org 在国内连不上，
+# 不设这个构建会卡在 go mod download 直到超时。
+# 只在这里用 goproxy.cn，不需要经过 HTTP 代理。
+ENV GOPROXY=https://goproxy.cn,direct
 RUN go mod download
 
 COPY . .
@@ -30,9 +35,9 @@ WORKDIR /app
 COPY --from=build /out/1bookmark /app/1bookmark
 
 VOLUME ["/data"]
-EXPOSE 8080
+EXPOSE 18081
 
-ENV 1BOOKMARK_ADDR=:8080 \
+ENV 1BOOKMARK_ADDR=:18081 \
     1BOOKMARK_DATA=/data
 
 ENTRYPOINT ["/app/1bookmark"]

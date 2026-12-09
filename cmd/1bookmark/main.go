@@ -35,7 +35,7 @@ func main() {
 }
 
 func run() error {
-	addr := env("1BOOKMARK_ADDR", ":8080")
+	addr := env("1BOOKMARK_ADDR", ":18081")
 	dataDir := env("1BOOKMARK_DATA", "/data")
 
 	// 备份文件名与页面上的时间都用本地时区。容器里 TZ 常常是空的，默认按上海时间。

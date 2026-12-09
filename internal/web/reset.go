@@ -169,6 +169,11 @@ func (s *Server) handleQuickAdd(w http.ResponseWriter, r *http.Request) {
 	if parent != "" {
 		target = "/f/" + parent
 	}
+
+	// 新增书签后立刻排队抓图标：页面先显示首字符图标，
+	// 后台最多试 3 次（每次隔 3 秒），成功就固化，失败就永久保留首字符。
+	s.queueFavicons(uniqueHosts([]string{rawURL}))
+
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 

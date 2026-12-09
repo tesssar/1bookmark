@@ -3,7 +3,20 @@
 <main class="wall manage" id="manage" data-parent="{{.ManageParent}}">
   <div class="manage-head">
     <p class="count">点图标右上角的圆圈选择，可多选；拖动图标可以排序。</p>
-    <a class="btn ghost done" href="{{if .ManageParent}}/f/{{.ManageParent}}{{else}}/{{end}}">完成</a>
+    {{/* 「取消」在「完成」左边。
+         取消 = 真撤销：把这一轮编辑里的所有改动（新建 / 改名 / 移动 / 删除 / 排序）
+         一次性撤回到进入编辑模式之前的状态；完成 = 保留改动，回到图标墙。
+         两个都是表单提交 —— 取消要动数据库，完成要丢掉撤销记录。 */}}
+    <div class="manage-head-actions">
+      <form class="manage-form" method="post" action="/manage/cancel">
+        <input type="hidden" name="parent" value="{{.ManageParent}}">
+        <button type="submit" class="manage-btn cancel">取消</button>
+      </form>
+      <form class="manage-form" method="post" action="/manage/done">
+        <input type="hidden" name="parent" value="{{.ManageParent}}">
+        <button type="submit" class="manage-btn done">完成</button>
+      </form>
+    </div>
   </div>
 
   {{if .Tiles}}
@@ -19,8 +32,8 @@
           {{range .Preview}}
           <span class="mini-cell c{{.Color}}">
             <span class="initial">{{.Initial}}</span>
-            <img class="mini-fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-                 onload="this.parentNode.classList.add('has-fav')" onerror="favRetry(this)">
+            {{if .FavURL}}<img class="mini-fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
+                 onload="this.parentNode.classList.add('has-fav')">{{end}}
           </span>
           {{end}}
         </span>
@@ -35,7 +48,7 @@
       <span class="icon letter c{{.Color}}">
         <span class="initial">{{.Initial}}</span>
         {{if .FavURL}}<img class="fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-             onload="this.parentNode.classList.add('has-fav')" onerror="favRetry(this)">{{end}}
+             onload="this.parentNode.classList.add('has-fav')">{{end}}
         <button type="button" class="check" aria-label="选择 {{.Name}}" aria-pressed="false"></button>
       </span>
       {{end}}

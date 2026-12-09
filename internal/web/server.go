@@ -54,7 +54,7 @@ const (
 	metaFaviconVer = "favicon_version"
 
 	defaultSkipNames = "收藏夹栏, 个人收藏, 书签栏"
-	defaultPreset    = "aurora"
+	defaultPreset    = "dusk"
 
 	// rootName 是左上角根层级的名字。
 	rootName = "1bookmark"
@@ -68,8 +68,8 @@ var (
 
 // backgroundPresets 是内置的渐变背景，纯 CSS 实现，不需要任何图片素材。
 var backgroundPresets = []presetView{
-	{Key: "aurora", Name: "极光"},
 	{Key: "dusk", Name: "暮色"},
+	{Key: "aurora", Name: "极光"},
 	{Key: "ocean", Name: "海面"},
 	{Key: "forest", Name: "林间"},
 	{Key: "mono", Name: "雾灰"},
@@ -86,13 +86,14 @@ func isPreset(key string) bool {
 
 // Server 是 HTTP 服务。
 type Server struct {
-	store      *store.Store
-	tmpl       *template.Template
-	backupDir  string
-	pendingDir string
-	bgDir      string
-	favicons   *faviconFetcher
-	mux        *http.ServeMux
+	store        *store.Store
+	tmpl         *template.Template
+	backupDir    string
+	pendingDir   string
+	bgDir        string
+	favicons     *faviconFetcher
+	faviconWorker *faviconWorker
+	mux          *http.ServeMux
 }
 
 // New 构造服务。dataDir 是挂载的数据目录，备份、暂存文件与背景图都落在它下面。
@@ -115,6 +116,7 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 		favicons:   newFaviconFetcher(st, dataDir),
 		mux:        http.NewServeMux(),
 	}
+	s.faviconWorker = newFaviconWorker(st, s.favicons)
 
 	s.mux.HandleFunc("GET /{$}", s.handleRoot)
 	s.mux.HandleFunc("GET /f/{uid}", s.handleFolder)
@@ -147,7 +149,10 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 
 	s.mux.HandleFunc("GET /manage", s.handleManageRoot)
 	s.mux.HandleFunc("GET /manage/f/{uid}", s.handleManageFolder)
+	s.mux.HandleFunc("POST /manage/edit", s.handleManageEdit)
 	s.mux.HandleFunc("POST /manage/action", s.handleManageAction)
+	s.mux.HandleFunc("POST /manage/done", s.handleManageDone)
+	s.mux.HandleFunc("POST /manage/cancel", s.handleManageCancel)
 	s.mux.HandleFunc("POST /manage/favicons/refresh", s.handleFaviconRefresh)
 	s.mux.HandleFunc("GET /manage/targets", s.handleManageTargets)
 
@@ -228,9 +233,31 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 		}
 	}
 	data.Crumbs = crumbsFrom(crumbs)
-	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), s.folderPreviews(ctx, uid), s.folderBadge(ctx))
+	previews := s.folderPreviews(ctx, uid)
+	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), previews, s.folderBadge(ctx),
+		s.haveIcons(ctx, wallHosts(children, previews)))
 	data.CurrentUID = uid
+
+	// 顶栏右上角齿轮左边放一个「编辑」按钮：进入当前层级的编辑模式。
+	// 管理入口原来在页脚，现在页脚只留品牌与版本号，入口挪到这里。
+	data.ShowEdit = true
+
 	s.render(w, http.StatusOK, "wall.html", data)
+}
+
+// wallHosts 收集这一层渲染时会用到的所有域名（书签 + 九宫格预览里的）。
+func wallHosts(children []store.Child, previews map[string][]store.PreviewLink) []string {
+	var urls []string
+	for _, c := range children {
+		if c.Kind == store.KindFolder {
+			for _, p := range previews[c.UID] {
+				urls = append(urls, p.URL)
+			}
+			continue
+		}
+		urls = append(urls, c.URL)
+	}
+	return uniqueHosts(urls)
 }
 
 // faviconVersion 读出图标缓存的版本号（没有记录时按 1 算）。
@@ -257,6 +284,24 @@ func (s *Server) folderPreviews(ctx context.Context, uid string) map[string][]st
 		return nil
 	}
 	return previews
+}
+
+// haveIcons 返回一个判定函数：某个域名是否已经抓到图标（状态 ok）。
+//
+// 页面渲染前先把这层涉及的域名一次性查出来缓存好，
+// 模板里就不会出现 <img> 指向一个还不存在的图标 —— 也就没有破碎图标。
+func (s *Server) haveIcons(ctx context.Context, hosts []string) func(string) bool {
+	set := make(map[string]bool, len(hosts))
+	for _, h := range hosts {
+		rec, ok, err := s.store.FaviconStatus(ctx, h)
+		if err != nil {
+			continue
+		}
+		if ok && rec.Status == "ok" {
+			set[h] = true
+		}
+	}
+	return func(h string) bool { return set[h] }
 }
 
 // ---------- 搜索 ----------
@@ -466,6 +511,10 @@ func (s *Server) applyImport(w http.ResponseWriter, r *http.Request, tree *store
 		return
 	}
 
+	// 导入完成后排队抓图标：页面先显示首字符图标，
+	// 后台最多试 3 次（每次隔 3 秒），成功就固化，失败就永久保留首字符。
+	s.queueFavicons(treeHosts(tree))
+
 	info, err := json.Marshal(importInfo{
 		Source:  "html-import",
 		At:      time.Now().UnixMilli(),
@@ -574,4 +623,28 @@ func countTree(root *store.TreeNode) store.Stats {
 		walk(root.Children)
 	}
 	return st
+}
+
+// treeHosts 从内存树里收集所有书签的域名（去重），用于排队抓图标。
+func treeHosts(root *store.TreeNode) []string {
+	var urls []string
+	var walk func(nodes []*store.TreeNode)
+	walk = func(nodes []*store.TreeNode) {
+		for _, n := range nodes {
+			if n == nil {
+				continue
+			}
+			if n.IsFolder {
+				walk(n.Children)
+				continue
+			}
+			if n.URL != "" {
+				urls = append(urls, n.URL)
+			}
+		}
+	}
+	if root != nil {
+		walk(root.Children)
+	}
+	return uniqueHosts(urls)
 }

@@ -65,6 +65,16 @@ func IsDefaultPassword(ctx context.Context, st *store.Store) bool {
 	return bcrypt.CompareHashAndPassword([]byte(h), []byte(defaultPassword)) == nil
 }
 
+// ResetAccountToDefault 把账户恢复成刚装好的样子：用户名固定是 admin，
+// 密码回到默认的 password。恢复出厂设置时调用。
+func ResetAccountToDefault(ctx context.Context, st *store.Store) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte(defaultPassword), bcryptCost)
+	if err != nil {
+		return err
+	}
+	return st.SetPassword(ctx, string(hash))
+}
+
 // ---------- 鉴权 ----------
 
 // publicPath 列出不需要登录就能访问的路径：登录页本身、静态资源、背景图（登录页要用）。

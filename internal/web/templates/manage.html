@@ -2,23 +2,33 @@
 {{template "topbar" .}}
 <main class="wall manage" id="manage" data-parent="{{.ManageParent}}">
   <div class="manage-head">
-    <p class="count">点图标右上角的圆圈选择，可多选；按住图标拖动可以排序。</p>
+    <p class="count">点图标右上角的圆圈选择，可多选；拖动图标可以排序。</p>
     <a class="btn ghost done" href="{{if .ManageParent}}/f/{{.ManageParent}}{{else}}/{{end}}">完成</a>
   </div>
 
   {{if .Tiles}}
   <div class="grid" id="grid">
     {{range .Tiles}}
-    <div class="tile manage-tile"
+    <div class="tile manage-tile" draggable="true"
          data-uid="{{.UID}}" data-kind="{{if .IsFolder}}folder{{else}}link{{end}}"
          data-name="{{.Name}}" data-url="{{.URL}}">
       {{if .IsFolder}}
-      <span class="icon folder">
+      <span class="icon folder{{if .Preview}} has-preview{{end}}">
+        {{if .Preview}}
+        <span class="mini">
+          {{range .Preview}}<img class="mini-fav" src="{{.}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}
+        </span>
+        {{else}}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.4a2 2 0 0 1 1.5.7l1 1.3a1 1 0 0 0 .8.4h6.3A2.5 2.5 0 0 1 21 9.9v7.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+        {{end}}
         <button type="button" class="check" aria-label="选择 {{.Name}}" aria-pressed="false"></button>
       </span>
       {{else}}
-      <span class="icon letter c{{.Color}}">{{.Initial}}
+      {{/* 管理过程中同样显示网站图标，和图标墙保持一致。 */}}
+      <span class="icon letter c{{.Color}}">
+        <span class="initial">{{.Initial}}</span>
+        {{if .FavURL}}<img class="fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
+             onload="this.parentNode.classList.add('has-fav')" onerror="this.remove()">{{end}}
         <button type="button" class="check" aria-label="选择 {{.Name}}" aria-pressed="false"></button>
       </span>
       {{end}}
@@ -39,6 +49,11 @@
     <button type="button" data-act="move" disabled>移动到</button>
     <button type="button" data-act="delete" class="danger" disabled>删除</button>
   </div>
+
+  <p class="manage-extra">
+    <button type="button" class="btn ghost" data-act="refresh-icons" id="refresh-icons">刷新所有图标</button>
+    <span class="hint">重新去每个站点取一遍最新图标。平时只有新增书签时才会拉取一次。</span>
+  </p>
 
   <div class="sheet" id="sheet" hidden>
     <form class="sheet-card glass" id="sheet-form">

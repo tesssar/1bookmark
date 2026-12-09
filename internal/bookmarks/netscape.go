@@ -17,29 +17,65 @@ import (
 	"github.com/tesssar/1bookmark/internal/store"
 )
 
-// ErrNotBookmarks 表示文件里找不到 <DL>，不是书签导出文件。
-var ErrNotBookmarks = errors.New("bookmarks: 文件里没有 <DL>，不是浏览器导出的书签文件")
+// ErrNotBookmarks 表示文件里找不到任何书签条目，不是书签导出文件。
+var ErrNotBookmarks = errors.New("bookmarks: 文件里没有书签条目，不是浏览器导出的书签文件")
 
 // Parse 解析浏览器导出的书签 HTML，返回以根层为根的树。
 // 文件夹与书签严格按文件出现顺序排列，顶层外壳文件夹原样保留。
+//
+// 顶层条目取「文档里所有没有 <DT> 祖先的 <DT>」，而不是「第一个 <DL> 里的条目」：
+// Chrome / Edge / Firefox 的文件最外层有一个 <DL> 包住全部内容，
+// 而 Safari（macOS）导出的文件根本没有这一层 —— <DT><H3>个人收藏</H3> 直接跟在
+// <H1> 后面，它的内容独占一个 <DL>，后面还并排着「书签菜单」「阅读列表」
+// 以及若干散装书签。按「第一个 <DL>」解析会把这层外壳悄悄吃掉，
+// 并且把外壳之后的所有内容整段丢掉。
 func Parse(r io.Reader) (*store.TreeNode, error) {
 	doc, err := html.Parse(r)
 	if err != nil {
 		return nil, fmt.Errorf("解析 HTML: %w", err)
 	}
-	dl := findFirstDL(doc)
-	if dl == nil {
+	dts := topLevelDTs(doc)
+	if len(dts) == 0 {
 		return nil, ErrNotBookmarks
 	}
-	return &store.TreeNode{IsFolder: true, Children: parseDL(dl)}, nil
+	var children []*store.TreeNode
+	for _, dt := range dts {
+		if node := parseDT(dt); node != nil {
+			children = append(children, node)
+		}
+	}
+	return &store.TreeNode{IsFolder: true, Children: children}, nil
+}
+
+// topLevelDTs 按文档顺序找出所有没有 <DT> 祖先的 <DT>。
+// 出现在文件夹内部（<DT> 里再套 <DT>）的条目属于子层，不算顶层。
+func topLevelDTs(root *html.Node) []*html.Node {
+	var out []*html.Node
+	var walk func(n *html.Node, insideDT bool)
+	walk = func(n *html.Node, insideDT bool) {
+		if n.Type == html.ElementNode && n.Data == "dt" {
+			if !insideDT {
+				out = append(out, n)
+			}
+			insideDT = true
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c, insideDT)
+		}
+	}
+	walk(root, false)
+	return out
 }
 
 // SkipTopLevel 把顶层中名字命中 names 的文件夹原位拆掉：它的子项直接提升到根层，
 // 原来的位置关系保持不变。names 里的名字做 TrimSpace 后精确匹配，不区分大小写。
 // 返回被拆掉的文件夹个数。
 //
-// Edge 导出的文件会在最外层套一个「收藏夹栏」，Chrome 套「书签栏」，
-// 这层外壳对单用户自建的书签墙没有意义，导入时可以直接剥掉。
+// 主流浏览器导出的文件都会在最外层套一层（或几层）固定名字的文件夹：
+// Edge 是「收藏夹栏 / 其他收藏夹」，Chrome 是「书签栏 / 其他书签」，
+// Safari 是「个人收藏 / 书签菜单 / 阅读列表」，Firefox 是
+// 「书签工具栏 / 书签菜单 / 其他书签」。这些外壳对单用户自建的书签墙没有意义，
+// 导入时可以把名字写进名单里的那些拆掉。
 func SkipTopLevel(root *store.TreeNode, names []string) int {
 	if root == nil || len(names) == 0 {
 		return 0
@@ -87,19 +123,6 @@ func WrapTopLevel(root *store.TreeNode, name string) {
 		Name:     name,
 		Children: root.Children,
 	}}
-}
-
-// findFirstDL 按文档顺序找第一个 <DL>，也就是最外层。
-func findFirstDL(n *html.Node) *html.Node {
-	if n.Type == html.ElementNode && n.Data == "dl" {
-		return n
-	}
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if found := findFirstDL(c); found != nil {
-			return found
-		}
-	}
-	return nil
 }
 
 // parseDL 解析一个 <DL> 的直接子条目。

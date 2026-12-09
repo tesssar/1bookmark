@@ -145,3 +145,19 @@ func (s *Store) ListFavicons(ctx context.Context) ([]Favicon, error) {
 	}
 	return out, rows.Err()
 }
+
+// ClearFavicons 清空全部图标缓存记录，返回被清掉的记录（调用方负责删磁盘文件）。
+// 「刷新所有图标」用：先整库清空，之后的请求会重新去站点抓一遍。
+//
+// 必须先读完记录并关掉 rows 再 DELETE —— 连接池只有一条连接时，
+// rows 还开着就写会永远等不到连接。
+func (s *Store) ClearFavicons(ctx context.Context) ([]Favicon, error) {
+	all, err := s.ListFavicons(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM favicons`); err != nil {
+		return nil, fmt.Errorf("清空 favicon 记录: %w", err)
+	}
+	return all, nil
+}

@@ -174,15 +174,14 @@
     });
   }
 
-  // ---------- 排序：指针拖拽 ----------
+  // ---------- 排序：拖拽 ----------
 
-  // 用 Pointer Events 而不是 HTML5 原生拖拽：
-  // 1. 原生拖拽在 iOS Safari 上根本不能用，手机上完全没法排序；
-  // 2. 原生 dragover 只能表达「插到这一项之前」，拖到最后一格也只是插到它前面，
-  //    用户没法把图标放到末尾 —— 这里按指针在目标格的左半 / 右半判定前 / 后，
-  //    落在末尾空白处则直接追加到最后一个。
+  // 用浏览器原生的 HTML5 拖拽（dragstart / dragover / drop）。
+  // 之前换成 Pointer Events 手写拖拽，结果在桌面与手机上都不好用，
+  // 已按要求回滚到这一版：落点规则是「拖到谁身上就排到谁的位置」。
+  // 拖到网格的空白处则追加到末尾。
 
-  var drag = null; // { tile, pointerId, startX, startY, active, marker }
+  var dragging = null;
 
   function currentOrder() {
     return tiles().map(function (t) {
@@ -194,147 +193,63 @@
     return send({ op: "order", parent: parentUID, uid: currentOrder() });
   }
 
-  function clearMarkers() {
+  function clearMarks() {
     tiles().forEach(function (t) {
-      t.classList.remove("drop-before", "drop-after");
+      t.classList.remove("drop-before", "dragging");
     });
-    if (grid) grid.classList.remove("drop-end");
-  }
-
-  // 算出指针落点对应的放置位置：{ ref: 插到这个节点之前, end: 是否追加到末尾 }
-  function placementAt(clientX, clientY) {
-    var under = document.elementFromPoint(clientX, clientY);
-    var over = under && under.closest ? under.closest(".manage-tile") : null;
-
-    if (over && over !== drag.tile) {
-      var box = over.getBoundingClientRect();
-      var after = clientX > box.left + box.width / 2;
-      return { over: over, after: after };
-    }
-
-    // 没落在任何格子上：只要还在网格范围内，就当作「放到最后」
-    if (grid) {
-      var g = grid.getBoundingClientRect();
-      if (clientX >= g.left && clientX <= g.right && clientY >= g.top && clientY <= g.bottom) {
-        return { end: true };
-      }
-    }
-    return null;
-  }
-
-  function mark(place) {
-    clearMarkers();
-    if (!place) return;
-    if (place.end) {
-      grid.classList.add("drop-end");
-    } else {
-      place.over.classList.add(place.after ? "drop-after" : "drop-before");
-    }
-  }
-
-  function apply(place) {
-    if (!place) return;
-    if (place.end) {
-      grid.appendChild(drag.tile);
-    } else if (place.after) {
-      grid.insertBefore(drag.tile, place.over.nextSibling);
-    } else {
-      grid.insertBefore(drag.tile, place.over);
-    }
-    commitOrder().catch(fail);
   }
 
   if (grid) {
-    grid.addEventListener("pointerdown", function (ev) {
-      if (ev.button !== undefined && ev.button !== 0) return; // 只认主键 / 触摸
+    grid.addEventListener("dragstart", function (ev) {
       var tile = ev.target.closest(".manage-tile");
       if (!tile) return;
-      // 点在复选框上不算拖拽，交给 click 处理
-      if (ev.target.closest(".check")) return;
-      drag = {
-        tile: tile,
-        pointerId: ev.pointerId,
-        startX: ev.clientX,
-        startY: ev.clientY,
-        active: false
-      };
+      dragging = tile;
+      tile.classList.add("dragging");
+      if (ev.dataTransfer) {
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", tile.getAttribute("data-uid") || "");
+      }
     });
 
-    grid.addEventListener("pointermove", function (ev) {
-      if (!drag || ev.pointerId !== drag.pointerId) return;
-
-      if (!drag.active) {
-        // 移动超过阈值才算拖拽，否则和「点击选中」分不开
-        var dx = ev.clientX - drag.startX;
-        var dy = ev.clientY - drag.startY;
-        if (dx * dx + dy * dy < 64) return;
-        drag.active = true;
-        drag.tile.classList.add("dragging");
-        if (drag.tile.setPointerCapture) {
-          try {
-            drag.tile.setPointerCapture(ev.pointerId);
-          } catch (e) {
-            /* 捕获失败不影响排序 */
-          }
-        }
-      }
-
+    grid.addEventListener("dragover", function (ev) {
+      if (!dragging) return;
       ev.preventDefault();
-      mark(placementAt(ev.clientX, ev.clientY));
+      var over = ev.target.closest(".manage-tile");
+      tiles().forEach(function (t) {
+        t.classList.toggle("drop-before", t === over && over !== dragging);
+      });
     });
 
-    function finish(ev, cancelled) {
-      // 不比较 pointerId：单一指针的场景下它可能因设备 / 模拟方式不同而对不上，
-      // 死守这个比较会让拖拽永远收不了尾、图标卡在半透明状态。
-      if (!drag) return;
-      var wasActive = drag.active;
-      var tile = drag.tile;
-      drag = null;
-
-      if (!wasActive) return; // 没动起来，交给 click
-
-      var place = cancelled ? null : placementAt(ev.clientX, ev.clientY);
-      clearMarkers();
-      tile.classList.remove("dragging");
-      if (tile.releasePointerCapture && ev.pointerId !== undefined) {
-        try {
-          tile.releasePointerCapture(ev.pointerId);
-        } catch (e) {
-          /* 已经释放 */
+    grid.addEventListener("drop", function (ev) {
+      if (!dragging) return;
+      ev.preventDefault();
+      var over = ev.target.closest(".manage-tile");
+      clearMarks();
+      if (over && over !== dragging) {
+        var list = tiles();
+        if (list.indexOf(over) > list.indexOf(dragging)) {
+          grid.insertBefore(dragging, over.nextSibling);
+        } else {
+          grid.insertBefore(dragging, over);
         }
+      } else if (!over) {
+        // 落在格子之间的空白处：追加到末尾
+        grid.appendChild(dragging);
+      } else {
+        dragging = null; // 拖回自己原来的位置，什么都不做
+        return;
       }
+      dragging = null;
       justDragged = true;
       window.setTimeout(function () {
         justDragged = false;
-      }, 60);
-      apply(place);
-    }
-
-    grid.addEventListener("pointerup", function (ev) {
-      finish(ev, false);
-    });
-    grid.addEventListener("pointercancel", function (ev) {
-      finish(ev, true);
+      }, 80);
+      commitOrder().catch(fail);
     });
 
-    // 兜底：指针捕获可能失败、或手指滑出网格后释放，这时 grid 收不到 pointerup。
-    // 挂在 window 上保证拖拽一定能收尾、不会卡在半透明状态。
-    window.addEventListener("pointerup", function (ev) {
-      if (drag && drag.active) finish(ev, false);
-    });
-    window.addEventListener("pointercancel", function (ev) {
-      if (drag) finish(ev, true);
-    });
-    // 有些环境只派发鼠标事件，pointerup 缺席时用 mouseup 收尾
-    window.addEventListener("mouseup", function (ev) {
-      if (drag && drag.active) finish(ev, false);
-    });
-    window.addEventListener("blur", function () {
-      if (drag) {
-        drag.tile.classList.remove("dragging");
-        clearMarkers();
-        drag = null;
-      }
+    grid.addEventListener("dragend", function () {
+      clearMarks();
+      dragging = null;
     });
   }
 
@@ -466,6 +381,33 @@
     var fn = actions[btn.getAttribute("data-act")];
     if (fn) fn();
   });
+
+  // ---------- 刷新所有图标 ----------
+
+  // 按钮在工具条外面（它对整库生效，不依赖当前选中了什么）。
+  var refreshBtn = document.getElementById("refresh-icons");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", function () {
+      if (!window.confirm("重新去每个站点取一遍最新图标？\n图标会在后台陆续更新，页面稍后刷新。")) return;
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = "正在刷新…";
+      fetch("/manage/favicons/refresh", { method: "POST" })
+        .then(function (res) {
+          return res.json().catch(function () {
+            return { ok: false, error: "服务端返回了无法解析的内容。" };
+          });
+        })
+        .then(function (data) {
+          if (!data || !data.ok) throw new Error((data && data.error) || "刷新失败");
+          window.location.reload();
+        })
+        .catch(function (err) {
+          refreshBtn.disabled = false;
+          refreshBtn.textContent = "刷新所有图标";
+          fail(err.message);
+        });
+    });
+  }
 
   refreshToolbar();
 })();

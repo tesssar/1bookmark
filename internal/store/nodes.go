@@ -134,6 +134,73 @@ func (s *Store) Children(ctx context.Context, parentUID string) ([]Child, error)
 	return out, nil
 }
 
+// FolderPreviews 为当前层每个文件夹取前 limit 条直接子书签的网址，
+// 供文件夹图标做九宫格预览（做法与 Safari 一致：文件夹图标上直接露出里面的站点图标）。
+// parentUID 为空串表示根层。文件夹不存在时返回 ErrNotFound。
+func (s *Store) FolderPreviews(ctx context.Context, parentUID string, limit int) (map[string][]string, error) {
+	if limit <= 0 || limit > 24 {
+		limit = 9
+	}
+	var parentID int64
+	hasParent := parentUID != ""
+	if hasParent {
+		id, err := s.folderIDByUID(ctx, parentUID)
+		if err != nil {
+			return nil, err
+		}
+		parentID = id
+	}
+
+	var args []any
+	if hasParent {
+		args = []any{parentID}
+	}
+	args = append(args, limit)
+	query := fmt.Sprintf(`
+		SELECT folder_uid, url FROM (
+			SELECT f.uid AS folder_uid, l.url AS url,
+			       ROW_NUMBER() OVER (PARTITION BY l.folder_id ORDER BY l.sort_order, l.id) AS rn
+			FROM links l JOIN folders f ON f.id = l.folder_id
+			WHERE l.deleted_at IS NULL AND f.deleted_at IS NULL AND %s
+		) WHERE rn <= ?`, parentCond("f.parent_id", hasParent))
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("读取文件夹预览: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[string][]string)
+	for rows.Next() {
+		var uid, url string
+		if err := rows.Scan(&uid, &url); err != nil {
+			return nil, fmt.Errorf("读取文件夹预览: %w", err)
+		}
+		out[uid] = append(out[uid], url)
+	}
+	return out, rows.Err()
+}
+
+// AllLinkURLs 列出全部未删除书签的网址（按 id 顺序），供「刷新所有图标」重新抓取。
+func (s *Store) AllLinkURLs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT url FROM links WHERE deleted_at IS NULL ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("列出全部书签网址: %w", err)
+	}
+	defer rows.Close()
+
+	var out []string
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return nil, fmt.Errorf("读取书签网址: %w", err)
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 // subtreeLinkCounts 统计当前层每个文件夹子树内的书签数（含所有子层）。
 func (s *Store) subtreeLinkCounts(ctx context.Context, parentID int64, hasParent bool) (map[int64]int, error) {
 	var args []any

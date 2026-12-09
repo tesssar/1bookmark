@@ -18,9 +18,8 @@
 
   /* 布局 */
   --pad-x: 16px;
-  /* 图标墙列数与图标边长。按可用宽度分档（见文件末尾的 @media），
-     图标本身用 min(--icon-w, 100%)，列变窄时跟着缩，不会挤出第 N+1 列。 */
-  --cols: 4;
+  /* 桌面：列宽固定 92px，图标 64px，列数按可用宽度自动决定。 */
+  --col-w: 92px;
   --icon-w: 64px;
 
   /* 圆角体系：全站只用这一套，不再出现随手写的字面量。
@@ -312,6 +311,33 @@ span.back { visibility: hidden; }
 .crumbs a:last-child { color: var(--text); font-weight: 600; }
 .crumbs .sep, .foot .sep { color: var(--sub); opacity: 0.7; }
 
+/* 品牌位：主 logo 裁出的横条。做成按钮，点击回根层。
+   两张图叠在一起，按 body 上的主题类切换 —— 品牌条里的文字是烧进图里的，
+   不能靠 CSS 变量改色，所以必须备两张。 */
+.brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--hit);
+  padding: 0 6px;
+  border-radius: 10px;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+.brand:hover { background: var(--field); }
+.brand img {
+  display: block;
+  /* 高度跟着触控目标走，宽度按 342:96 的原始比例自动算 */
+  height: 26px;
+  width: auto;
+}
+/* 选择器要带上 .brand img 才压得住上面那条 (0,1,1) 的 display:block */
+.brand img.brand-dark { display: none; }
+body.on-dark .brand img.brand-light,
+body.on-mixed .brand img.brand-light { display: none; }
+body.on-dark .brand img.brand-dark,
+body.on-mixed .brand img.brand-dark { display: block; }
+
 .search { flex: none; position: relative; }
 
 /* 实时筛选面板：挂在搜索框下方。
@@ -380,10 +406,9 @@ span.back { visibility: hidden; }
 
 .grid {
   display: grid;
-  /* 列数由 --cols 决定（按可用宽度分档），不用 auto-fill：
-     auto-fill 会按固定列宽算出列数，视口一旦落在断点之上就会排到 7 列，
-     图标和文字都被压得很小。列数定死，图标随列宽缩放。 */
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  /* 桌面：按可用宽度自动决定列数，列宽固定 */
+  grid-template-columns: repeat(auto-fill, var(--col-w));
+  justify-content: space-between;
   gap: 24px 8px;
 }
 
@@ -430,6 +455,25 @@ span.back { visibility: hidden; }
 }
 
 .icon.folder svg { width: 30px; height: 30px; }
+
+/* 文件夹里的九宫格预览：直接露出文件夹内的站点图标（Safari 的做法）。
+ * 图标位本身是玻璃材质，九宫格缩在里面一圈，缺的位置留空。 */
+.icon.folder .mini {
+  position: absolute;
+  inset: 13%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6%;
+  align-content: start;
+}
+
+.icon.folder .mini-fav {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 24%;
+  background: rgba(255, 255, 255, 0.28);
+}
 
 /* 书签：玻璃色块。颜色只做染色，体积交给模糊后的背景。
    注意这里不能加 overflow: hidden —— 管理页的复选框是 top:-9px 挂在图标
@@ -575,10 +619,8 @@ dialog.sheet:not([open]) { display: none; }
 }
 
 .name {
-  max-width: 100%;
-  /* 标签字号随视口放大：手机上 12px 太小，桌面端也不该停在 12px。
-     390px 约 14.3px，519px 约 15.1px，820px 以上封顶 17px。 */
-  font-size: clamp(14px, 0.6vw + 12px, 17px);
+  max-width: 86px;
+  font-size: 12px;
   line-height: 1.34;
   text-align: center;
   display: -webkit-box;
@@ -925,19 +967,19 @@ input[type="file"] {
 .manage-tile.selected .check::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
 .manage-tile.selected .icon { outline: 3px solid var(--link); outline-offset: 3px; }
 .manage-tile.dragging { opacity: 0.4; }
-/* 落点指示：插到这一项之前 / 之后，画在对应一侧 */
+/* 落点指示：拖到这一项身上时，在它左边画一道竖线 */
 .manage-tile.drop-before { box-shadow: -3px 0 0 var(--link); }
-.manage-tile.drop-after { box-shadow: 3px 0 0 var(--link); }
-/* 拖到末尾空白处：整行末尾画一道指示 */
-.grid.drop-end::after {
-  content: "";
-  grid-column: -1;
-  justify-self: end;
-  width: 3px;
-  align-self: stretch;
-  background: var(--link);
-  border-radius: 2px;
+
+/* 「刷新所有图标」：对整库生效，不依赖选中项，所以放在工具条外面 */
+.manage-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 2px 0;
 }
+
+.manage-extra .hint { margin: 0; }
 
 /* 工具条：次要样式，避免满屏强调按钮；破坏性操作用系统红文字 */
 .toolbar {
@@ -998,47 +1040,31 @@ input[type="file"] {
 .sheet-error { margin: 0; font-size: 13px; color: var(--danger); }
 .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* ---------- 按可用宽度分档 ---------- */
+/* ---------- 窄屏：一行四个图标，比例照 Safari「个人收藏」 ---------- */
 
 /* HIG > Layout：按可用宽度选布局，不按设备型号。
- * 手机竖屏一行 4 个，往上逐档加列并放大图标。
- * 之前只有 max-width: 700px 一档，700px 以上（含手机横屏、平板、桌面视图）
- * 一律退回 auto-fill，会排到 7 列且图标只有 64px，看起来又挤又小。 */
+ * Safari 的个人收藏在 iPhone 上一直是「一行 4 个」，图标随屏幕变宽而变大
+ * （小屏约 64pt，Pro Max 上明显更大），名字用 12pt 居中。
+ * 这里按同一套比例来：列数定死 4，图标取列宽的 72%，不再按固定像素。 */
+@media (max-width: 700px) {
+  :root {
+    --pad-x: 16px;
+    --icon-w: 72%;
+    --radius-icon: 15px;
+  }
 
-/* 默认（≤480px，手机竖屏）：4 列 */
-:root {
-  --cols: 4;
-  --icon-w: 64px;
-}
-
-/* 大屏手机横屏 / 小平板 */
-@media (min-width: 481px) {
-  :root { --cols: 5; --icon-w: 72px; }
-}
-
-/* 平板竖屏 */
-@media (min-width: 701px) {
-  :root { --cols: 6; --icon-w: 80px; }
-}
-
-/* 平板横屏 / 桌面 */
-@media (min-width: 901px) {
-  :root { --cols: 7; --icon-w: 88px; }
-}
-
-/* 宽桌面：列数封顶 7，只放大图标，避免一行塞太多 */
-@media (min-width: 1201px) {
-  :root { --icon-w: 96px; }
-}
-
-/* 手机竖屏的紧凑处理 */
-@media (max-width: 480px) {
   .bar { top: 8px; margin: 8px auto 0; gap: 2px; }
   .crumbs { font-size: 14px; }
   .search { flex: 1; min-width: 0; }
   .search input { width: 100%; }
 
-  .grid { gap: 20px 4px; }
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-content: stretch;
+    gap: 22px 4px;
+  }
+
+  .name { max-width: 100%; }
   .icon.folder svg { width: 28px; height: 28px; }
   .icon.letter { font-size: 24px; }
   .icon.add svg { width: 26px; height: 26px; }

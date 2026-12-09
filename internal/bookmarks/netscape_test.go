@@ -158,6 +158,72 @@ func TestWriteNilRoot(t *testing.T) {
 	}
 }
 
+// safariHTML 模拟 macOS Safari 导出：最外层没有 <DL>，
+// 「个人收藏」「书签菜单」「阅读列表」三个外壳各自独占一个 <DL>，
+// 后面还跟着若干散装书签。按「第一个 <DL>」解析会丢掉外壳之后的所有内容。
+const safariHTML = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<HTML>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>书签</TITLE>
+<H1>书签</H1>
+<DT><H3 id="BookmarksBar">个人收藏</H3>
+<DL><p>
+	<DT><H3>飞牛</H3>
+	<DL><p>
+		<DT><A HREF="https://fn.example">fnOS</A>
+	</DL><p>
+	<DT><A HREF="https://one.example">link1</A>
+</DL><p>
+<DT><H3 id="BookmarksMenu">书签菜单</H3>
+<DL><p>
+	<DT><A HREF="https://two.example">link2</A>
+</DL><p>
+<DT><H3 id="com.apple.ReadingList">阅读列表</H3>
+<DL><p>
+</DL><p>
+<DT><A HREF="https://loose.example">散装书签</A>
+</HTML>`
+
+func TestParseSafariWithoutOuterDL(t *testing.T) {
+	root, err := Parse(strings.NewReader(safariHTML))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	want := `[F] 个人收藏
+  [F] 飞牛
+    [L] fnOS <https://fn.example>
+  [L] link1 <https://one.example>
+[F] 书签菜单
+  [L] link2 <https://two.example>
+[F] 阅读列表
+[L] 散装书签 <https://loose.example>
+`
+	if got := dump(root.Children); got != want {
+		t.Fatalf("Safari 结构解析不对\n--- 实际 ---\n%s--- 期望 ---\n%s", got, want)
+	}
+}
+
+func TestSkipTopLevelSafari(t *testing.T) {
+	root, err := Parse(strings.NewReader(safariHTML))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if n := SkipTopLevel(root, []string{"收藏夹栏", "个人收藏"}); n != 1 {
+		t.Fatalf("应拆掉 1 个外壳文件夹，实际 %d", n)
+	}
+	want := `[F] 飞牛
+  [L] fnOS <https://fn.example>
+[L] link1 <https://one.example>
+[F] 书签菜单
+  [L] link2 <https://two.example>
+[F] 阅读列表
+[L] 散装书签 <https://loose.example>
+`
+	if got := dump(root.Children); got != want {
+		t.Fatalf("拆外壳后结构不对\n--- 实际 ---\n%s--- 期望 ---\n%s", got, want)
+	}
+}
+
 // edgeHTML 模拟 Edge 导出：最外层套一个「收藏夹栏」，后面跟着「其他收藏夹」和根层书签。
 const edgeHTML = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p>

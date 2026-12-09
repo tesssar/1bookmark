@@ -197,7 +197,7 @@ func messageText(code string) string {
 func flashText(code string) string {
 	switch code {
 	case "bg-uploaded":
-		return "背景图已更新。"
+		return "壁纸已更新。"
 	case "bg-preset":
 		return "背景已切换。"
 	case "bg-cleared":
@@ -207,7 +207,7 @@ func flashText(code string) string {
 	case "appearance":
 		return "主题已保存。"
 	case "reset-done":
-		return "已恢复出厂设置。"
+		return "已恢复出厂设置，账户回到初始的 admin / password。"
 	}
 	return ""
 }

@@ -30,9 +30,9 @@
     {{end}}
 
     <form class="stack" method="post" action="/settings/import-options">
-      <label for="skip_names">忽略这些顶层文件夹</label>
-      <input type="text" id="skip_names" name="skip_names" value="{{.SkipNames}}" placeholder="收藏夹栏">
-      <p class="hint">多个名字用逗号分隔。导入时，顶层命中这份名单的文件夹会被拆掉，里面的内容直接放到根层；导出时再按第一个名字把这层外壳包回去，保证导出文件重新导入时层级不变。</p>
+      <label for="skip_names">忽略顶层文件夹</label>
+      <input type="text" id="skip_names" name="skip_names" value="{{.SkipNames}}" placeholder="收藏夹栏, 个人收藏">
+      <p class="hint">从浏览器导出的书签通常会带有顶层文件夹，比如 Edge 导出的顶层文件夹叫“收藏夹栏”，Safari 的叫“个人收藏”。1bookmark 在导入时，可以选择将顶层文件夹拆掉，导出时再把它复原。<br>多个文件夹用英文逗号分隔。</p>
       <button type="submit" class="ghost">保存导入选项</button>
     </form>
   </section>
@@ -53,7 +53,7 @@
         <input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" required>
       </label>
       <span class="file-name">未选择任何文件</span>
-      <button type="submit" class="ghost">上传背景图</button>
+      <button type="submit" class="ghost">上传壁纸</button>
     </form>
     {{if .HasImage}}
     <form class="actions" method="post" action="/settings/background/clear">
@@ -64,9 +64,9 @@
     <form class="stack" method="post" action="/settings/appearance">
       <label for="appearance">主题</label>
       <select id="appearance" name="appearance">
-        <option value="auto"{{if eq .Appearance "auto"}} selected{{end}}>自动（按背景亮度判断）</option>
-        <option value="light"{{if eq .Appearance "light"}} selected{{end}}>浅色模式</option>
-        <option value="dark"{{if eq .Appearance "dark"}} selected{{end}}>深色模式</option>
+        <option value="auto"{{if eq .Appearance "auto"}} selected{{end}}>自动</option>
+        <option value="light"{{if eq .Appearance "light"}} selected{{end}}>浅色</option>
+        <option value="dark"{{if eq .Appearance "dark"}} selected{{end}}>深色</option>
       </select>
       <p class="hint">{{.ToneNote}}</p>
       <button type="submit" class="ghost">保存主题</button>
@@ -104,7 +104,7 @@
 
   <section class="card glass">
     <h2>恢复出厂设置</h2>
-    <p class="hint">清空全部书签、外观设置、导入选项、图标缓存与备份文件，回到刚装好的状态。账户和当前登录状态会保留。</p>
+    <p class="hint">清空全部书签、外观设置、导入选项、图标缓存与备份文件，回到刚装好的状态。账户也会恢复成默认的 <strong>admin / password</strong>，当前设备保持登录。</p>
     <div class="rows">
       <a class="row danger-row" href="/settings/reset">
         <span class="row-main">恢复出厂设置<small>不可撤销</small></span>

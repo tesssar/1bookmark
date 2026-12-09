@@ -3,6 +3,7 @@ package web
 import (
 	"hash/fnv"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/tesssar/1bookmark/internal/store"
@@ -18,6 +19,12 @@ type tileView struct {
 	Count    int    // 文件夹：子树内书签数
 	Initial  string // 书签：首字母色块里的字符
 	Color    int    // 书签：色块序号 0-7
+
+	// FavURL 是书签图标的地址，后面带缓存版本号：
+	// 「刷新所有图标」之后版本号会变，浏览器就不会继续用缓存里的旧图标。
+	FavURL string
+	// Preview 是文件夹九宫格里的图标地址（最多 9 个），空切片表示文件夹里没有书签。
+	Preview []string
 }
 type crumbView struct {
 	UID  string
@@ -95,7 +102,8 @@ func newPageData(title string) *pageData {
 }
 
 // tilesFrom 把数据层的子项转成视图模型。
-func tilesFrom(children []store.Child) []tileView {
+// favVer 是图标缓存的版本号；previews 是各文件夹的九宫格预览网址（可为空）。
+func tilesFrom(children []store.Child, favVer int, previews map[string][]string) []tileView {
 	out := make([]tileView, 0, len(children))
 	for _, c := range children {
 		t := tileView{
@@ -105,14 +113,31 @@ func tilesFrom(children []store.Child) []tileView {
 			URL:      c.URL,
 			Count:    c.Count,
 		}
-		if !t.IsFolder {
+		if t.IsFolder {
+			for _, u := range previews[c.UID] {
+				if h := hostOf(u); h != "" {
+					t.Preview = append(t.Preview, faviconURL(h, favVer))
+				}
+			}
+		} else {
 			t.Host = hostOf(c.URL)
 			t.Initial = initialFor(c.Name, t.Host)
 			t.Color = colorFor(t.Host)
+			if t.Host != "" {
+				t.FavURL = faviconURL(t.Host, favVer)
+			}
 		}
 		out = append(out, t)
 	}
 	return out
+}
+
+// faviconURL 拼出图标地址。版本号用来在「刷新所有图标」之后绕过浏览器缓存。
+func faviconURL(host string, ver int) string {
+	if ver <= 0 {
+		ver = 1
+	}
+	return "/favicon/" + host + "?v=" + strconv.Itoa(ver)
 }
 
 func hitsFrom(hits []store.Hit) []hitView {

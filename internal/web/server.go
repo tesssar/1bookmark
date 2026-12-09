@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,8 +48,11 @@ const (
 	metaBgTone     = "background_tone"
 	metaAppearance = "appearance_mode"
 	metaLastImport = "last_import"
+	// metaFaviconVer 是图标缓存的版本号：每次「刷新所有图标」加一，
+	// 图标地址带上它，浏览器就不会继续用缓存里的旧图标。
+	metaFaviconVer = "favicon_version"
 
-	defaultSkipNames = "收藏夹栏"
+	defaultSkipNames = "收藏夹栏, 个人收藏, 书签栏"
 	defaultPreset    = "aurora"
 
 	// rootName 是左上角根层级的名字。
@@ -142,6 +146,7 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("GET /manage", s.handleManageRoot)
 	s.mux.HandleFunc("GET /manage/f/{uid}", s.handleManageFolder)
 	s.mux.HandleFunc("POST /manage/action", s.handleManageAction)
+	s.mux.HandleFunc("POST /manage/favicons/refresh", s.handleFaviconRefresh)
 	s.mux.HandleFunc("GET /manage/targets", s.handleManageTargets)
 
 	// 静态资源：必须每次向服务端确认是否更新，不能让浏览器一直用缓存里的旧版本。
@@ -221,9 +226,35 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 		}
 	}
 	data.Crumbs = crumbsFrom(crumbs)
-	data.Tiles = tilesFrom(children)
+	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), s.folderPreviews(ctx, uid))
 	data.CurrentUID = uid
 	s.render(w, http.StatusOK, "wall.html", data)
+}
+
+// faviconVersion 读出图标缓存的版本号（没有记录时按 1 算）。
+func (s *Server) faviconVersion(ctx context.Context) int {
+	raw, err := s.store.GetMeta(ctx, metaFaviconVer)
+	if err != nil {
+		return 1
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < 1 {
+		return 1
+	}
+	return v
+}
+
+// folderPreviews 取当前层各文件夹的九宫格预览；拿不到就返回空表，
+// 文件夹图标退回成普通的玻璃文件夹，不影响页面。
+func (s *Server) folderPreviews(ctx context.Context, uid string) map[string][]string {
+	previews, err := s.store.FolderPreviews(ctx, uid, 9)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			log.Printf("读取文件夹预览失败: %v", err)
+		}
+		return nil
+	}
+	return previews
 }
 
 // ---------- 搜索 ----------

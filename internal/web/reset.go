@@ -67,7 +67,6 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 磁盘上的派生文件跟着清：背景图、favicon、备份、暂存上传。
-	// 账户与登录会话刻意保留，用户做完这一步不需要重新登录。
 	s.dropBackgroundImage(ctx)
 	for _, f := range favicons {
 		if faviconNameRe.MatchString(f.File) {
@@ -78,6 +77,30 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	}
 	s.clearDir(s.backupDir)
 	s.clearDir(s.pendingDir)
+
+	// 账户也回到初始状态：用户名固定是 admin，密码恢复成默认的 password。
+	// 其它设备的登录状态全部作废，只给当前这台设备换一个新会话，
+	// 免得用户做完这一步反而被锁在门外。
+	if err := ResetAccountToDefault(ctx, s.store); err != nil {
+		log.Printf("重置账户失败: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "重置账户失败",
+			"书签已经清空，但账户没能恢复成初始密码，请稍后再试。")
+		return
+	}
+	if err := s.store.DeleteAllSessions(ctx); err != nil {
+		log.Printf("清空会话失败: %v", err)
+	}
+	if err := s.store.ClearLoginFailures(ctx, clientIP(r)); err != nil {
+		log.Printf("清除登录失败记录失败: %v", err)
+	}
+	token, exp, err := s.store.CreateSession(ctx, sessionTTL)
+	if err != nil {
+		log.Printf("创建会话失败: %v", err)
+		s.clearSessionCookie(w, r)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	s.setSessionCookie(w, r, token, exp)
 
 	http.Redirect(w, r, "/settings?msg=reset-done", http.StatusSeeOther)
 }

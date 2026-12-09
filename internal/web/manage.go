@@ -124,7 +124,7 @@ func (s *Server) renderManage(w http.ResponseWriter, r *http.Request, uid string
 		}
 	}
 	data.Crumbs = crumbsFrom(crumbs)
-	data.Tiles = tilesFrom(children)
+	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), s.folderPreviews(ctx, uid))
 	s.render(w, http.StatusOK, "manage.html", data)
 }
 

@@ -196,6 +196,83 @@ func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
 
 var faviconNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,252}\.(png|ico|jpg|jpeg|gif|svg|webp)$`)
 
+// handleFaviconRefresh 是管理页「刷新所有图标」的后端：
+// 清空图标缓存并把版本号加一，然后后台把全部书签的图标重新抓一遍。
+//
+// 平时每个域名只在第一次用到时抓一次，之后一直走磁盘缓存；
+// 这个按钮的意义是「站点换了图标 / 之前没抓到」时手动整体更新一次。
+func (s *Server) handleFaviconRefresh(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	urls, err := s.store.AllLinkURLs(ctx)
+	if err != nil {
+		log.Printf("列出书签网址失败: %v", err)
+		writeFail(w, http.StatusInternalServerError, "读取书签失败，请稍后重试。")
+		return
+	}
+	hosts := uniqueHosts(urls)
+
+	recs, err := s.store.ClearFavicons(ctx)
+	if err != nil {
+		log.Printf("清空图标缓存失败: %v", err)
+		writeFail(w, http.StatusInternalServerError, "清空图标缓存失败，请稍后重试。")
+		return
+	}
+	for _, f := range recs {
+		if faviconNameRe.MatchString(f.File) {
+			if err := os.Remove(filepath.Join(s.favicons.dir, f.File)); err != nil && !os.IsNotExist(err) {
+				log.Printf("删除旧图标文件失败: %v", err)
+			}
+		}
+	}
+
+	// 版本号加一：页面上的图标地址随之变化，浏览器不会继续用缓存里的旧图标。
+	if err := s.store.SetMeta(ctx, metaFaviconVer, strconv.Itoa(s.faviconVersion(ctx)+1)); err != nil {
+		log.Printf("更新图标版本号失败: %v", err)
+	}
+
+	go s.prefetchFavicons(hosts)
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(hosts)})
+}
+
+// uniqueHosts 把网址列表去重成域名列表，只留 /favicon 能处理的域名。
+func uniqueHosts(urls []string) []string {
+	seen := make(map[string]bool, len(urls))
+	out := make([]string, 0, len(urls))
+	for _, u := range urls {
+		host := strings.ToLower(hostOf(u))
+		if host == "" || len(host) > 253 || !hostRe.MatchString(host) || seen[host] {
+			continue
+		}
+		seen[host] = true
+		out = append(out, host)
+	}
+	return out
+}
+
+// prefetchFavicons 后台把清单里的域名重新抓一遍。
+// 并发由两处闸门控制：这里一道，fetcher 内部还有一道，不会把出口打满。
+func (s *Server) prefetchFavicons(hosts []string) {
+	sem := make(chan struct{}, faviconFetchers)
+	var wg sync.WaitGroup
+	for _, h := range hosts {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(host string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			ctx, cancel := context.WithTimeout(context.Background(), faviconTimeout)
+			defer cancel()
+			if _, err := s.favicons.get(ctx, host); err != nil {
+				log.Printf("重新抓取 favicon[%s] 失败: %v", host, err)
+			}
+		}(h)
+	}
+	wg.Wait()
+	log.Printf("刷新图标完成，共 %d 个域名", len(hosts))
+}
+
 // get 取缓存，未命中就拉取。同一域名并发只发一个请求。
 func (f *faviconFetcher) get(ctx context.Context, host string) (store.Favicon, error) {
 	if rec, ok, err := f.store.FaviconStatus(ctx, host); err != nil {

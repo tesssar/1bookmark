@@ -6,6 +6,21 @@
 <title>{{.Title}} · 1bookmark</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/app.css">
+<script>
+// 图标第一次请求时服务端可能还没抓完：它会先回 404、后台继续去抓。
+// 所以失败后隔一会儿再试，最多两次；仍然不行才移除，露出底下的首字母色块。
+function favRetry(img) {
+  var n = Number(img.dataset.retry || 0);
+  if (n >= 2) { img.remove(); return; }
+  img.dataset.retry = String(n + 1);
+  window.setTimeout(function () {
+    if (!img.isConnected) return;
+    var u = new URL(img.src, location.origin);
+    u.searchParams.set("r", String(Date.now()));
+    img.src = u.pathname + u.search;
+  }, n === 0 ? 900 : 2400);
+}
+</script>
 {{if .HasImage}}<link rel="preload" as="image" href="{{.BgImageURL}}">
 {{/* 选择器必须比 app.css 里的 .bg-<预设> .backdrop (0,2,0) 更具体，
      否则预设渐变会盖掉自定义图。用 body.has-image .backdrop (0,2,1)。 */}}
@@ -19,10 +34,9 @@
 <header class="bar glass">
   {{if .ShowBack}}<a class="back" href="{{.BackHref}}" aria-label="返回">&#8249;</a>{{else}}<span class="back" aria-hidden="true"></span>{{end}}
   <nav class="crumbs" aria-label="当前位置">
-    {{/* 品牌位直接把主 logo 裁成圆角按钮（保留原图浅灰底，不抠图）：
-         实底在深浅两种主题下都清晰，不会因为透明而发虚。 */}}
+    {{/* 品牌位直接用主 logo（透明底、自带圆角），做成一个方形按钮，点击回根层。 */}}
     <a class="brand" href="/" aria-label="1bookmark 首页">
-      <img src="/static/brand.png" alt="1bookmark" width="354" height="96">
+      <img src="/static/logo.png" alt="1bookmark" width="256" height="256">
     </a>
     {{range .Crumbs}}<span class="sep">&#8250;</span><a href="/f/{{.UID}}">{{.Name}}</a>{{end}}
   </nav>
@@ -47,7 +61,7 @@
     <span class="mini-cell c{{.Color}}">
       <span class="initial">{{.Initial}}</span>
       <img class="mini-fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-           onload="this.parentNode.classList.add('has-fav')" onerror="this.remove()">
+           onload="this.parentNode.classList.add('has-fav')" onerror="favRetry(this)">
     </span>
     {{end}}
   </span>
@@ -64,7 +78,7 @@
 <span class="icon letter c{{.Color}}">
   <span class="initial">{{.Initial}}</span>
   {{if .FavURL}}<img class="fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-       onload="this.parentNode.classList.add('has-fav')" onerror="this.remove()">{{end}}
+       onload="this.parentNode.classList.add('has-fav')" onerror="favRetry(this)">{{end}}
 </span>
 {{end}}
 {{end}}

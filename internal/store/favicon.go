@@ -16,7 +16,7 @@ type Favicon struct {
 	File      string // 相对 favicons 目录的文件名
 	Bytes     int64
 	Status    string // ok / miss / error
-	FetchedAt int64  // 抓取时间（毫秒），用来判断失败记录该不该重试
+	FetchedAt int64  // 抓取时间（毫秒），仅作记录：失败记录永久有效，不会因时间流逝而重试
 }
 
 // FaviconStatus 取出该域名的缓存记录。第二个返回值表示有没有记录。

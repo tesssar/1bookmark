@@ -74,8 +74,8 @@
 
     <form class="stack" method="post" action="/settings/folder-badge">
       <label class="switch">
-        <input type="checkbox" name="badge" value="on"{{if .FolderBadge}} checked{{end}}>
         <span>显示文件夹数量角标</span>
+        <input type="checkbox" name="badge" value="on"{{if .FolderBadge}} checked{{end}}>
       </label>
       <p class="hint">关掉后文件夹右上角不再显示里面的书签数量。</p>
       <button type="submit" class="ghost">保存</button>

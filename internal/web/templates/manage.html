@@ -20,7 +20,7 @@
           <span class="mini-cell c{{.Color}}">
             <span class="initial">{{.Initial}}</span>
             <img class="mini-fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-                 onload="this.parentNode.classList.add('has-fav')" onerror="this.remove()">
+                 onload="this.parentNode.classList.add('has-fav')" onerror="favRetry(this)">
           </span>
           {{end}}
         </span>
@@ -35,7 +35,7 @@
       <span class="icon letter c{{.Color}}">
         <span class="initial">{{.Initial}}</span>
         {{if .FavURL}}<img class="fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-             onload="this.parentNode.classList.add('has-fav')" onerror="this.remove()">{{end}}
+             onload="this.parentNode.classList.add('has-fav')" onerror="favRetry(this)">{{end}}
         <button type="button" class="check" aria-label="选择 {{.Name}}" aria-pressed="false"></button>
       </span>
       {{end}}

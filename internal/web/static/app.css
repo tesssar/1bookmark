@@ -311,23 +311,22 @@ span.back { visibility: hidden; }
 .crumbs a:last-child { color: var(--text); font-weight: 600; }
 .crumbs .sep, .foot .sep { color: var(--sub); opacity: 0.7; }
 
-/* 品牌位：主 logo 直接裁成的圆角按钮，点击回根层。
-   图自带浅灰实底和圆角，不需要再设背景与圆角。 */
+/* 品牌位：主 logo 本身就是一个自带圆角的方形按钮，点击回根层。
+   顶栏与登录页共用同一张图（logo.png），尺寸与圆角自然统一。 */
 .brand {
   flex: none;
   display: flex;
   align-items: center;
-  border-radius: 9px;
+  justify-content: center;
   text-decoration: none;
   transition: transform 0.15s ease, opacity 0.15s ease;
 }
 .brand:hover { opacity: 0.86; }
-.brand:active { transform: scale(0.97); }
+.brand:active { transform: scale(0.94); }
 .brand img {
   display: block;
-  /* 高度跟着触控目标走，宽度按 354:96 的原始比例自动算 */
+  width: 34px;
   height: 34px;
-  width: auto;
 }
 
 .search { flex: none; position: relative; }
@@ -642,6 +641,9 @@ dialog.sheet:not([open]) { display: none; }
   position: absolute;
   top: -7px;
   right: -7px;
+  /* 必须压过九宫格里的小图标：.mini-fav 是 z-index:1，
+     角标不写 z-index 就落在它下面 —— 图标一加载出来就把数字盖住了。 */
+  z-index: 2;
   min-width: 22px;
   padding: 0 6px;
   font-size: 11px;
@@ -814,28 +816,51 @@ dialog.sheet:not([open]) { display: none; }
 .stack label { font-size: 13px; font-weight: 500; }
 .stack .hint { margin: 0 0 4px; }
 
-/* 开关行：勾选框 + 文字横排。
-   必须盖掉上面 .stack input 的 width:100% / min-height / padding，
-   否则复选框会被撑成整行高的大方块。 */
+/* 开关行：文字在左、开关在右，和 iOS「设置」里的行一致。
+   HIG > Toggles：开关是胶囊轨道 + 圆形滑块，开启用系统绿（#34C759），
+   关闭用系统灰的半透明填充 —— 不用复选框那种方形勾选框。 */
 .stack .switch {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 15px;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--hit);
+  font-size: 17px;
   font-weight: 400;
   cursor: pointer;
-  min-height: var(--hit);
 }
 .stack .switch input[type="checkbox"] {
   flex: none;
-  width: 22px;
-  height: 22px;
+  position: relative;
+  width: 51px;
+  height: 31px;
   min-height: 0;
   margin: 0;
   padding: 0;
-  accent-color: var(--link);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(120, 120, 128, 0.32);
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
   cursor: pointer;
+  transition: background-color 0.22s ease;
 }
+.stack .switch input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 1px 1px rgba(0, 0, 0, 0.16);
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.stack .switch input[type="checkbox"]:checked { background: #34c759; }
+.stack .switch input[type="checkbox"]:checked::after { transform: translateX(20px); }
+.stack .switch input[type="checkbox"]:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .stack input, .stack select, .sheet-card input, .sheet-card select {
   width: 100%;
   min-height: var(--hit);
@@ -1125,10 +1150,47 @@ input[type="file"] {
     --radius-icon: 15px;
   }
 
-  .bar { top: 8px; margin: 8px auto 0; gap: 2px; }
+  /* 顶栏左右各缩进一个 --pad-x，让玻璃条的外沿正好对齐下面这一排图标的外沿。
+     之前是 margin: 8px auto 0 —— 宽度铺满整个视口，圆角两端被屏幕边缘切掉。 */
+  .bar {
+    top: 8px;
+    margin: 8px max(var(--pad-x), env(safe-area-inset-right)) 0 max(var(--pad-x), env(safe-area-inset-left));
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 2px;
+  }
   .crumbs { font-size: 14px; }
-  .search { flex: 1; min-width: 0; }
-  .search input { width: 100%; }
+
+  /* 搜索框在手机上收成一个圆形放大镜按钮，和图标的圆角体系一致；
+     聚焦或已经输入内容时才展开成完整搜索框。
+     占位文字收起时透明，只露出放大镜 —— 靠 :placeholder-shown 判断有没有内容。 */
+  .search { flex: none; }
+  .search input {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    color: transparent;
+    caret-color: transparent;
+    background-color: var(--field);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 17px 17px;
+    transition: width 0.22s ease, padding 0.22s ease;
+  }
+  .search input::placeholder { color: transparent; }
+  .search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+  .search input:focus,
+  .search input:not(:placeholder-shown) {
+    width: min(190px, 48vw);
+    padding: 0 14px 0 34px;
+    color: var(--text);
+    caret-color: auto;
+    background-position: 12px center;
+  }
+  .search input:focus::placeholder,
+  .search input:not(:placeholder-shown)::placeholder { color: var(--sub); }
 
   .grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1151,7 +1213,9 @@ input[type="file"] {
 
 /* 减少动态效果：关掉位移与缩放动画 */
 @media (prefers-reduced-motion: reduce) {
-  .icon, .check, .check::after, button, .btn {
+  .icon, .check, .check::after, button, .btn,
+  .search input, .stack .switch input[type="checkbox"],
+  .stack .switch input[type="checkbox"]::after {
     transition: none;
   }
   .tile:hover .icon, .tile:active .icon,

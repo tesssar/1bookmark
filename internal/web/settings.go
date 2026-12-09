@@ -121,9 +121,9 @@ func (s *Server) fillAppearance(ctx context.Context, data *pageData) {
 	data.Appearance = a.Mode
 	switch a.Mode {
 	case "light":
-		data.ToneNote = "已固定为亮主题。"
+		data.ToneNote = "已固定为浅色模式。"
 	case "dark":
-		data.ToneNote = "已固定为暗主题。"
+		data.ToneNote = "已固定为深色模式。"
 	default:
 		data.ToneNote = a.Tone.toneText()
 	}
@@ -205,7 +205,7 @@ func flashText(code string) string {
 	case "import-options":
 		return "导入选项已保存。"
 	case "appearance":
-		return "外观已保存。"
+		return "主题已保存。"
 	case "reset-done":
 		return "已恢复出厂设置。"
 	}

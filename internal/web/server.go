@@ -114,6 +114,7 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("GET /{$}", s.handleRoot)
 	s.mux.HandleFunc("GET /f/{uid}", s.handleFolder)
 	s.mux.HandleFunc("GET /search", s.handleSearch)
+	s.mux.HandleFunc("GET /search/live", s.handleSearchLive)
 	s.mux.HandleFunc("POST /add", s.handleQuickAdd)
 
 	s.mux.HandleFunc("GET /login", s.handleLoginPage)
@@ -143,7 +144,16 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("POST /manage/action", s.handleManageAction)
 	s.mux.HandleFunc("GET /manage/targets", s.handleManageTargets)
 
-	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	// 静态资源：必须每次向服务端确认是否更新，不能让浏览器一直用缓存里的旧版本。
+	// 之前用 http.FileServerFS 的默认行为，手机上装过一次就把 app.css 一直缓存着，
+	// 新版界面改完在手机上完全看不到变化。
+	// no-cache 不是「不缓存」：浏览器仍会缓存，但每次都会带 If-None-Match 问一次，
+	// 文件没变返回 304（不传正文），变了立刻拿到新的。
+	staticFS := http.StripPrefix("/static/", http.FileServerFS(static))
+	s.mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		staticFS.ServeHTTP(w, r)
+	}))
 
 	return s, nil
 }
@@ -235,6 +245,34 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		data.Hits = hitsFrom(hits)
 	}
 	s.render(w, http.StatusOK, "search.html", data)
+}
+
+// handleSearchLive 给搜索框的实时筛选用：只返回结果列表片段，不带整页外壳。
+// 结果上限收得更紧（实时面板高度有限，太多反而没法看）。
+func (s *Server) handleSearchLive(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	hits, err := s.store.Search(r.Context(), q, 12)
+	if err != nil {
+		log.Printf("实时搜索失败: %v", err)
+		http.Error(w, "搜索失败", http.StatusInternalServerError)
+		return
+	}
+
+	data := newPageData("搜索")
+	data.Query = q
+	data.Hits = hitsFrom(hits)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := s.tmpl.ExecuteTemplate(w, "search_live.html", data); err != nil {
+		log.Printf("渲染实时搜索结果失败: %v", err)
+	}
 }
 
 // ---------- 导入 ----------

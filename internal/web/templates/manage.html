@@ -2,14 +2,14 @@
 {{template "topbar" .}}
 <main class="wall manage" id="manage" data-parent="{{.ManageParent}}">
   <div class="manage-head">
-    <p class="count">点图标右上角的圆圈选择，可多选；拖动图标可以排序。</p>
+    <p class="count">点图标右上角的圆圈选择，可多选；按住图标拖动可以排序。</p>
     <a class="btn ghost done" href="{{if .ManageParent}}/f/{{.ManageParent}}{{else}}/{{end}}">完成</a>
   </div>
 
   {{if .Tiles}}
   <div class="grid" id="grid">
     {{range .Tiles}}
-    <div class="tile manage-tile" draggable="true"
+    <div class="tile manage-tile"
          data-uid="{{.UID}}" data-kind="{{if .IsFolder}}folder{{else}}link{{end}}"
          data-name="{{.Name}}" data-url="{{.URL}}">
       {{if .IsFolder}}
@@ -35,10 +35,7 @@
     <button type="button" data-act="new-link">新建书签</button>
     <span class="toolbar-gap"></span>
     <button type="button" data-act="enter" disabled>进入</button>
-    <button type="button" data-act="rename" disabled>重命名</button>
-    <button type="button" data-act="edit" disabled>改网址</button>
-    <button type="button" data-act="up" disabled>上移</button>
-    <button type="button" data-act="down" disabled>下移</button>
+    <button type="button" data-act="edit" disabled>编辑</button>
     <button type="button" data-act="move" disabled>移动到</button>
     <button type="button" data-act="delete" class="danger" disabled>删除</button>
   </div>

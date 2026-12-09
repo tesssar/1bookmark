@@ -29,6 +29,7 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1 1.7 1.7 0 0 0 .3 1.8z"/></svg>
   </a>
 </header>
+<script src="/static/search.js" defer></script>
 {{end}}
 
 {{define "tile"}}
@@ -38,11 +39,14 @@
   {{if gt .Count 0}}<span class="badge">{{.Count}}</span>{{end}}
 </span>
 {{else}}
-{{/* 域名 favicon 叠在首字母色块上：拉到图标就盖住色块，拉不到（404）就把 img 移除，
-     色块原样露出。零 JS 逻辑，只有一句内联 onerror。 */}}
+{{/* 域名图标：拉到后整块铺满图标位并隐藏首字母（加 has-fav 类）。
+     拉不到（404）就移除 img，首字母色块原样露出。
+     不能只靠 onerror 移除 —— 站点图标多为透明底，不隐藏首字母的话
+     字母会从透明处透出来。 */}}
 <span class="icon letter c{{.Color}}">
   <span class="initial">{{.Initial}}</span>
-  {{if .Host}}<img class="fav" src="/favicon/{{.Host}}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{{end}}
+  {{if .Host}}<img class="fav" src="/favicon/{{.Host}}" alt="" loading="lazy" decoding="async"
+       onload="this.parentNode.classList.add('has-fav')" onerror="this.remove()">{{end}}
 </span>
 {{end}}
 {{end}}

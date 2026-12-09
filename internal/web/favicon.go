@@ -1,9 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log"
 	"net"
@@ -12,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,12 +42,13 @@ import (
 // 限制重定向次数与响应体大小。
 
 const (
-	faviconTimeout   = 3 * time.Second // 单个站点总预算
-	faviconMaxBytes  = 512 << 10       // 单个图标上限 512 KB
-	faviconMaxRedirs = 3
-	faviconCacheMax  = 50 << 20 // 缓存总量上限 50 MB，超了就按 LRU 淘汰
-	faviconFetchers  = 8        // 同时最多 8 个站点在拉取
-	faviconMissTTL   = 7 * 24 * time.Hour
+	faviconTimeout     = 6 * time.Second // 单个站点总预算
+	faviconPageTimeout = 2500 * time.Millisecond // 解析首页的子预算，剩下的留给兜底
+	faviconMaxBytes    = 512 << 10              // 单个图标上限 512 KB
+	faviconMaxRedirs   = 3
+	faviconCacheMax    = 50 << 20 // 缓存总量上限 50 MB，超了就按 LRU 淘汰
+	faviconFetchers    = 8        // 同时最多 8 个站点在拉取
+	faviconMissTTL     = 7 * 24 * time.Hour
 )
 
 // hostRe 只放行形如 example.com 或 a.b.example.co.uk 的域名，
@@ -287,31 +295,191 @@ func (f *faviconFetcher) fetch(ctx context.Context, host string) (store.Favicon,
 	return rec, nil
 }
 
-// tryFetch 先试 /favicon.ico，再解析首页里的 <link rel="icon">。
+// tryFetch 优先拿高分辨率图标，拿不到就退回 /favicon.ico。
+//
+// 顺序很关键：/favicon.ico 通常只有 16×16 或 32×32，铺到 64px 以上的图标位上会糊。
+// 之前是先试 /favicon.ico 且成功就直接返回，等于永远拿不到 apple-touch-icon。
+//
+// 首页 HTML 往往又大又慢，串行试下来会把整个时间预算吃光，连兜底都没机会。
+// 所以两者并行发起：首页限时解析，能给出高分辨率图标就用它，否则用已经在飞的
+// /favicon.ico —— 总耗时不超过首页那一个子预算。
 func (f *faviconFetcher) tryFetch(ctx context.Context, host string) ([]byte, string, error) {
 	base := "https://" + host + "/"
-	if data, ctype, err := f.fetchOne(ctx, base+"favicon.ico"); err == nil && len(data) > 0 {
-		return data, ctype, nil
-	}
 
-	// 站点可能把图标放在别处，解析首页找 <link rel="icon">。
-	page, ctype, err := f.fetchOne(ctx, base)
-	if err != nil {
-		// 退一步试 http
-		page, ctype, err = f.fetchOne(ctx, "http://"+host+"/")
-		if err != nil {
-			return nil, "", err
+	type result struct {
+		data  []byte
+		ctype string
+		err   error
+	}
+	icoCh := make(chan result, 1)
+	pageCh := make(chan result, 1)
+
+	// 兜底图标先发出去，一直在路上
+	go func() {
+		d, ct, err := f.fetchOne(ctx, base+"favicon.ico")
+		icoCh <- result{d, ct, err}
+	}()
+
+	// 首页单独限时
+	pageCtx, cancel := context.WithTimeout(ctx, faviconPageTimeout)
+	defer cancel()
+	go func() {
+		p, ct, err := f.fetchOne(pageCtx, base)
+		pageCh <- result{p, ct, err}
+	}()
+
+	page := <-pageCh
+	if page.err == nil && strings.Contains(page.ctype, "html") {
+		for _, iconURL := range findIconLinks(page.data, base) {
+			if data, ctype, err := f.fetchOne(pageCtx, iconURL); err == nil && len(data) > 0 {
+				if ext := extForType(ctype, data); ext != "" && bigEnough(data, ext) {
+					return data, ctype, nil
+				}
+			}
 		}
 	}
-	if !strings.Contains(ctype, "html") {
-		return nil, "", errors.New("首页不是 HTML")
+
+	// 首页没给出够大的图标，用兜底。这一步不要求分辨率 —— 有个低分辨率的也比没有强。
+	ico := <-icoCh
+	if ico.err == nil && len(ico.data) > 0 {
+		return ico.data, ico.ctype, nil
+	}
+	if page.err != nil {
+		return nil, "", fmt.Errorf("首页与 favicon.ico 都取不到（首页错误：%w）", page.err)
+	}
+	return nil, "", errors.New("站点没有可用的图标")
+}
+
+// bigEnough 判断图标实际像素是否够用。SVG 没有固定像素，永远放行。
+// 低于 48px 的图标铺满后一片模糊，宁可继续找下一个候选。
+func bigEnough(data []byte, ext string) bool {
+	if ext == ".svg" {
+		return true
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return true // 解不出来就不拦，交给后面按类型存
+	}
+	return cfg.Width >= 48 && cfg.Height >= 48
+}
+
+// findIconLinks 从 HTML 里挑出图标地址，按「分辨率从高到低」排好返回。
+//
+// 优先级：apple-touch-icon（iOS 主屏用，180×180 且通常不透明，最适合铺满）>
+// 带 sizes 的大尺寸 icon > 声明了 type 的 svg > 普通 icon。
+func findIconLinks(page []byte, base string) []string {
+	doc, err := html.Parse(strings.NewReader(string(page)))
+	if err != nil {
+		return nil
 	}
 
-	iconURL := findIconLink(page, base)
-	if iconURL == "" {
-		return nil, "", errors.New("首页里没有 icon 链接")
+	type candidate struct {
+		href  string
+		score int
 	}
-	return f.fetchOne(ctx, iconURL)
+	var found []candidate
+
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "link" {
+			var rel, href, sizes, typ string
+			for _, a := range n.Attr {
+				switch strings.ToLower(a.Key) {
+				case "rel":
+					rel = strings.ToLower(a.Val)
+				case "href":
+					href = strings.TrimSpace(a.Val)
+				case "sizes":
+					sizes = strings.ToLower(strings.TrimSpace(a.Val))
+				case "type":
+					typ = strings.ToLower(strings.TrimSpace(a.Val))
+				}
+			}
+			if href != "" && strings.Contains(rel, "icon") {
+				score := iconScore(rel, sizes, typ)
+				if score > 0 {
+					found = append(found, candidate{href: href, score: score})
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+
+	baseURL, err := url.Parse(base)
+	if err != nil {
+		return nil
+	}
+
+	sort.SliceStable(found, func(i, j int) bool {
+		return found[i].score > found[j].score
+	})
+
+	out := make([]string, 0, len(found))
+	for _, c := range found {
+		u, err := url.Parse(c.href)
+		if err != nil {
+			continue
+		}
+		resolved := baseURL.ResolveReference(u)
+		// 相对地址解析后必须还是 http/https，data: 之类直接放弃。
+		if resolved.Scheme != "http" && resolved.Scheme != "https" {
+			continue
+		}
+		out = append(out, resolved.String())
+		if len(out) >= 4 { // 最多试 4 个，别为了一个图标打太多请求
+			break
+		}
+	}
+	return out
+}
+
+// iconScore 给一个 <link rel=...> 打分，分数越高越优先。0 表示不要。
+func iconScore(rel, sizes, typ string) int {
+	// 掩码图标（Safari pinned tab 用的单色 SVG）不适合铺满，直接排除
+	if strings.Contains(rel, "mask-icon") {
+		return 0
+	}
+
+	size := parseLargestSize(sizes)
+
+	switch {
+	case strings.Contains(rel, "apple-touch-icon"):
+		// iOS 主屏图标：通常 180×180、不透明，最适合铺满整个图标位
+		if size > 0 {
+			return 1000 + size
+		}
+		return 900
+	case strings.Contains(typ, "svg"):
+		// 矢量图标，放大不糊
+		return 800
+	case size > 0:
+		return 500 + size
+	default:
+		return 100
+	}
+}
+
+// parseLargestSize 从 sizes="32x32 64x64" 里取最大的那个边长。
+func parseLargestSize(sizes string) int {
+	best := 0
+	for _, part := range strings.Fields(sizes) {
+		part = strings.ToLower(part)
+		if part == "any" {
+			return 512 // 矢量或任意尺寸
+		}
+		sep := strings.Index(part, "x")
+		if sep <= 0 {
+			continue
+		}
+		n, err := strconv.Atoi(part[:sep])
+		if err == nil && n > best {
+			best = n
+		}
+	}
+	return best
 }
 
 // fetchOne 取一个地址的内容，超过 faviconMaxBytes 就截断丢弃。
@@ -340,57 +508,6 @@ func (f *faviconFetcher) fetchOne(ctx context.Context, rawURL string) ([]byte, s
 		return nil, "", fmt.Errorf("图标超过 %d 字节", faviconMaxBytes)
 	}
 	return data, resp.Header.Get("Content-Type"), nil
-}
-
-// findIconLink 从 HTML 里找 <link rel="icon"> / "shortcut icon" / "apple-touch-icon"。
-func findIconLink(page []byte, base string) string {
-	doc, err := html.Parse(strings.NewReader(string(page)))
-	if err != nil {
-		return ""
-	}
-	var best string
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if n.Type == html.ElementNode && n.Data == "link" {
-			var rel, href string
-			for _, a := range n.Attr {
-				switch strings.ToLower(a.Key) {
-				case "rel":
-					rel = strings.ToLower(a.Val)
-				case "href":
-					href = strings.TrimSpace(a.Val)
-				}
-			}
-			if href != "" && (strings.Contains(rel, "icon")) {
-				// 优先 apple-touch-icon（分辨率高），其次普通 icon
-				if best == "" || strings.Contains(rel, "apple-touch-icon") {
-					best = href
-				}
-			}
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(doc)
-	if best == "" {
-		return ""
-	}
-
-	u, err := url.Parse(best)
-	if err != nil {
-		return ""
-	}
-	baseURL, err := url.Parse(base)
-	if err != nil {
-		return ""
-	}
-	resolved := baseURL.ResolveReference(u)
-	// 相对地址解析后必须还是 http/https，data: 之类直接放弃。
-	if resolved.Scheme != "http" && resolved.Scheme != "https" {
-		return ""
-	}
-	return resolved.String()
 }
 
 // extForType 按 Content-Type 与文件头决定扩展名，不认识的一律放弃。

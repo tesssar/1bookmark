@@ -52,13 +52,6 @@
           btn.disabled = !(one && kind === "folder");
           break;
         case "edit":
-          btn.disabled = !(one && kind === "link");
-          break;
-        case "rename":
-          btn.disabled = !one;
-          break;
-        case "up":
-        case "down":
           btn.disabled = !one;
           break;
         case "move":
@@ -166,17 +159,30 @@
 
   // ---------- 选择 ----------
 
+  // 拖拽刚结束时浏览器仍可能补一个 click，不能让它顺带切换选中状态
+  var justDragged = false;
+
   if (grid) {
     grid.addEventListener("click", function (ev) {
+      if (justDragged) {
+        justDragged = false;
+        return;
+      }
       var tile = ev.target.closest(".manage-tile");
       if (!tile) return;
       toggle(tile);
     });
   }
 
-  // ---------- 排序：拖拽 + 上移下移 ----------
+  // ---------- 排序：指针拖拽 ----------
 
-  var dragging = null;
+  // 用 Pointer Events 而不是 HTML5 原生拖拽：
+  // 1. 原生拖拽在 iOS Safari 上根本不能用，手机上完全没法排序；
+  // 2. 原生 dragover 只能表达「插到这一项之前」，拖到最后一格也只是插到它前面，
+  //    用户没法把图标放到末尾 —— 这里按指针在目标格的左半 / 右半判定前 / 后，
+  //    落在末尾空白处则直接追加到最后一个。
+
+  var drag = null; // { tile, pointerId, startX, startY, active, marker }
 
   function currentOrder() {
     return tiles().map(function (t) {
@@ -188,68 +194,147 @@
     return send({ op: "order", parent: parentUID, uid: currentOrder() });
   }
 
-  function moveBy(delta) {
-    var sel = selected();
-    if (sel.length !== 1) return;
-    var tile = sel[0];
-    var list = tiles();
-    var idx = list.indexOf(tile);
-    var target = idx + delta;
-    if (target < 0 || target >= list.length) return;
-    if (delta < 0) {
-      grid.insertBefore(tile, list[target]);
+  function clearMarkers() {
+    tiles().forEach(function (t) {
+      t.classList.remove("drop-before", "drop-after");
+    });
+    if (grid) grid.classList.remove("drop-end");
+  }
+
+  // 算出指针落点对应的放置位置：{ ref: 插到这个节点之前, end: 是否追加到末尾 }
+  function placementAt(clientX, clientY) {
+    var under = document.elementFromPoint(clientX, clientY);
+    var over = under && under.closest ? under.closest(".manage-tile") : null;
+
+    if (over && over !== drag.tile) {
+      var box = over.getBoundingClientRect();
+      var after = clientX > box.left + box.width / 2;
+      return { over: over, after: after };
+    }
+
+    // 没落在任何格子上：只要还在网格范围内，就当作「放到最后」
+    if (grid) {
+      var g = grid.getBoundingClientRect();
+      if (clientX >= g.left && clientX <= g.right && clientY >= g.top && clientY <= g.bottom) {
+        return { end: true };
+      }
+    }
+    return null;
+  }
+
+  function mark(place) {
+    clearMarkers();
+    if (!place) return;
+    if (place.end) {
+      grid.classList.add("drop-end");
     } else {
-      grid.insertBefore(list[target], tile);
+      place.over.classList.add(place.after ? "drop-after" : "drop-before");
+    }
+  }
+
+  function apply(place) {
+    if (!place) return;
+    if (place.end) {
+      grid.appendChild(drag.tile);
+    } else if (place.after) {
+      grid.insertBefore(drag.tile, place.over.nextSibling);
+    } else {
+      grid.insertBefore(drag.tile, place.over);
     }
     commitOrder().catch(fail);
   }
 
   if (grid) {
-    grid.addEventListener("dragstart", function (ev) {
+    grid.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== undefined && ev.button !== 0) return; // 只认主键 / 触摸
       var tile = ev.target.closest(".manage-tile");
       if (!tile) return;
-      dragging = tile;
-      tile.classList.add("dragging");
-      if (ev.dataTransfer) {
-        ev.dataTransfer.effectAllowed = "move";
-        ev.dataTransfer.setData("text/plain", tile.getAttribute("data-uid") || "");
-      }
+      // 点在复选框上不算拖拽，交给 click 处理
+      if (ev.target.closest(".check")) return;
+      drag = {
+        tile: tile,
+        pointerId: ev.pointerId,
+        startX: ev.clientX,
+        startY: ev.clientY,
+        active: false
+      };
     });
 
-    grid.addEventListener("dragover", function (ev) {
-      if (!dragging) return;
-      ev.preventDefault();
-      var over = ev.target.closest(".manage-tile");
-      tiles().forEach(function (t) {
-        t.classList.toggle("drop-before", t === over && over !== dragging);
-      });
-    });
+    grid.addEventListener("pointermove", function (ev) {
+      if (!drag || ev.pointerId !== drag.pointerId) return;
 
-    grid.addEventListener("drop", function (ev) {
-      if (!dragging) return;
-      ev.preventDefault();
-      var over = ev.target.closest(".manage-tile");
-      tiles().forEach(function (t) {
-        t.classList.remove("drop-before");
-      });
-      if (over && over !== dragging) {
-        var list = tiles();
-        if (list.indexOf(over) > list.indexOf(dragging)) {
-          grid.insertBefore(dragging, over.nextSibling);
-        } else {
-          grid.insertBefore(dragging, over);
+      if (!drag.active) {
+        // 移动超过阈值才算拖拽，否则和「点击选中」分不开
+        var dx = ev.clientX - drag.startX;
+        var dy = ev.clientY - drag.startY;
+        if (dx * dx + dy * dy < 64) return;
+        drag.active = true;
+        drag.tile.classList.add("dragging");
+        if (drag.tile.setPointerCapture) {
+          try {
+            drag.tile.setPointerCapture(ev.pointerId);
+          } catch (e) {
+            /* 捕获失败不影响排序 */
+          }
         }
-        commitOrder().catch(fail);
       }
-      dragging.classList.remove("dragging");
-      dragging = null;
+
+      ev.preventDefault();
+      mark(placementAt(ev.clientX, ev.clientY));
     });
 
-    grid.addEventListener("dragend", function () {
-      tiles().forEach(function (t) {
-        t.classList.remove("drop-before", "dragging");
-      });
-      dragging = null;
+    function finish(ev, cancelled) {
+      // 不比较 pointerId：单一指针的场景下它可能因设备 / 模拟方式不同而对不上，
+      // 死守这个比较会让拖拽永远收不了尾、图标卡在半透明状态。
+      if (!drag) return;
+      var wasActive = drag.active;
+      var tile = drag.tile;
+      drag = null;
+
+      if (!wasActive) return; // 没动起来，交给 click
+
+      var place = cancelled ? null : placementAt(ev.clientX, ev.clientY);
+      clearMarkers();
+      tile.classList.remove("dragging");
+      if (tile.releasePointerCapture && ev.pointerId !== undefined) {
+        try {
+          tile.releasePointerCapture(ev.pointerId);
+        } catch (e) {
+          /* 已经释放 */
+        }
+      }
+      justDragged = true;
+      window.setTimeout(function () {
+        justDragged = false;
+      }, 60);
+      apply(place);
+    }
+
+    grid.addEventListener("pointerup", function (ev) {
+      finish(ev, false);
+    });
+    grid.addEventListener("pointercancel", function (ev) {
+      finish(ev, true);
+    });
+
+    // 兜底：指针捕获可能失败、或手指滑出网格后释放，这时 grid 收不到 pointerup。
+    // 挂在 window 上保证拖拽一定能收尾、不会卡在半透明状态。
+    window.addEventListener("pointerup", function (ev) {
+      if (drag && drag.active) finish(ev, false);
+    });
+    window.addEventListener("pointercancel", function (ev) {
+      if (drag) finish(ev, true);
+    });
+    // 有些环境只派发鼠标事件，pointerup 缺席时用 mouseup 收尾
+    window.addEventListener("mouseup", function (ev) {
+      if (drag && drag.active) finish(ev, false);
+    });
+    window.addEventListener("blur", function () {
+      if (drag) {
+        drag.tile.classList.remove("dragging");
+        clearMarkers();
+        drag = null;
+      }
     });
   }
 
@@ -307,29 +392,22 @@
       window.location.href = "/manage/f/" + tile.getAttribute("data-uid");
     },
 
-    rename: function () {
+    // 「编辑」一个入口：文件夹只能改名称，书签可以同时改名称和网址。
+    edit: function () {
       var tile = requireOne();
       if (!tile) return;
       var uid = tile.getAttribute("data-uid");
-      openSheet("重命名", {
-        name: true,
-        nameValue: tile.getAttribute("data-name") || "",
-        onSubmit: function () {
-          return send({ op: "rename", uid: uid, name: sheetForm.elements.name.value });
-        }
-      });
-    },
+      var isFolder = tile.getAttribute("data-kind") === "folder";
 
-    edit: function () {
-      var tile = requireOne();
-      if (!tile || tile.getAttribute("data-kind") !== "link") return;
-      var uid = tile.getAttribute("data-uid");
-      openSheet("修改书签", {
+      openSheet(isFolder ? "编辑文件夹" : "编辑书签", {
         name: true,
-        url: true,
+        url: !isFolder,
         nameValue: tile.getAttribute("data-name") || "",
-        urlValue: tile.getAttribute("data-url") || "",
+        urlValue: isFolder ? "" : tile.getAttribute("data-url") || "",
         onSubmit: function () {
+          if (isFolder) {
+            return send({ op: "rename", uid: uid, name: sheetForm.elements.name.value });
+          }
           return send({
             op: "update",
             uid: uid,
@@ -338,14 +416,6 @@
           });
         }
       });
-    },
-
-    up: function () {
-      moveBy(-1);
-    },
-
-    down: function () {
-      moveBy(1);
     },
 
     move: function () {

@@ -2,6 +2,9 @@ name: build-and-push
 
 # 推送 main 或打版本标签时，在云端构建 amd64 + arm64 双架构镜像并推到 Docker Hub。
 # 纯 Go 交叉编译，不需要 QEMU 模拟器。
+#
+# latest 只在打 v* 标签时更新，指向最新正式版；推 main 只产生 commit sha 标签，
+# 方便排查某次提交对应的构建，但不会污染 latest。
 
 on:
   push:
@@ -27,8 +30,10 @@ jobs:
           username: tesssar
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 打 v* 标签时额外推一个同名镜像标签（tesssar/1bookmark:v0.0.1），
-      # 并把标签名作为版本号注入二进制；推 main 时只有 latest 和 sha，版本号是 dev。
+      # 打 v* 标签时推 latest + sha + 同名版本标签，并把标签名作为版本号注入二进制。
+      # 推 main 时**只推 sha 标签**，不动 latest：latest 必须永远等于最新正式版。
+      # （之前 main 也推 latest，两条 run 竞争时 latest 会被 main 的构建覆盖，
+      #   而 main 构建的版本号是 dev —— 拉 latest 的人页脚就看到 dev 了。）
       - name: 计算镜像标签与版本号
         id: meta
         run: |
@@ -36,7 +41,7 @@ jobs:
             echo "tags=tesssar/1bookmark:latest,tesssar/1bookmark:${GITHUB_SHA},tesssar/1bookmark:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tags=tesssar/1bookmark:latest,tesssar/1bookmark:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            echo "tags=tesssar/1bookmark:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
             echo "version=dev" >> "$GITHUB_OUTPUT"
           fi
 

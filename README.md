@@ -44,8 +44,8 @@ x86 服务器、树莓派、Apple Silicon 都能直接跑。
 | 标签 | 说明 |
 |---|---|
 | `tesssar/1bookmark:v0.0.1` | 指定版本，行为固定，推荐生产环境用 |
-| `tesssar/1bookmark:latest` | 最新一次构建（main 分支或最新标签） |
-| `tesssar/1bookmark:<commit sha>` | 某一次提交对应的构建 |
+| `tesssar/1bookmark:latest` | 最新**正式版**，只在打版本标签时更新 |
+| `tesssar/1bookmark:<commit sha>` | 某一次提交对应的构建（含 main 上的中间提交） |
 
 页脚会显示当前版本号。发布新版本：改完代码后 `git tag v0.0.2 && git push origin v0.0.2`，
 CI 会自动构建双架构镜像并推上同名标签，程序本身不用改任何文件

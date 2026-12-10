@@ -18,7 +18,7 @@ Just one bookmark. No more merging and no more messing up.
 
 阶段一、阶段二已完成：数据层、HTML 导入导出、图标墙、搜索、设置页、书签管理、密码保护。
 
-阶段三已完成：favicon 代理与缓存（SSRF 防护 / 6 秒超时 / 50 MB LRU / 8 并发 / 只在首次抓取）。
+阶段三已完成：favicon 代理与缓存（SSRF 防护 / 6 秒超时 / 50 MB LRU / 8 并发 / 只在首次抓取 / 境外站自动熔断）。
 Chrome 扩展双向同步尚未实现。
 
 ## 快速开始

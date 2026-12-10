@@ -112,24 +112,21 @@ func (s *Store) PendingFavicons(ctx context.Context) ([]string, error) {
 
 // ClaimPendingFavicons 领取一批待抓域名。
 //
-// 选中的条件是 status='pending' 且 attempts < maxAttempts：
-// 试够次数的域名自动退出候选，不会再被抓。
-//
-// 这里**不**改 attempts —— 一次抓取内部的多次尝试由 worker 负责，
-// 全部结束后统一结算。这样「同一个域名隔 3 秒重试」才能在一次抓取里完成，
-// 而不是被摊到后面几轮去（那样两次尝试之间会隔上好几十秒）。
+// 只挑 status='pending' 的：ok 的图标已经固化，failed 的已经判死，
+// 两者都不会再出现在这里。结算是一次写死的（见 SettleFavicon），
+// 所以不需要再靠 attempts 计数来把域名挤出候选。
 //
 // 排序按 last_attempt_at：刚试过的排最后，一批里不会反复挑同一个。
-func (s *Store) ClaimPendingFavicons(ctx context.Context, limit, maxAttempts int) ([]string, error) {
+func (s *Store) ClaimPendingFavicons(ctx context.Context, limit int) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
 
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT host FROM favicons
-		 WHERE status = 'pending' AND attempts < ?
+		 WHERE status = 'pending'
 		 ORDER BY last_attempt_at ASC, last_used_at ASC
-		 LIMIT ?`, maxAttempts, limit)
+		 LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("列出待抓 favicon: %w", err)
 	}
@@ -154,41 +151,28 @@ func (s *Store) ClaimPendingFavicons(ctx context.Context, limit, maxAttempts int
 	return out, nil
 }
 
-// FinishFaviconAttempt 结算一个域名的抓取结果。
+// SettleFavicon 结算一个域名的抓取结果，状态一次写死，不再回到 pending。
 //
-// totalAttempts 是这次实际尝试了几次，会累加进库里 —— 进程重启不会清零，
-// 失败三次是永久的，不是「这次没赶上」。
+// worker 在一次抓取里已经把该重试的都试完了（站点级失败最多 2 次），
+// 到这里只落最终结论：抓到就是 ok，没抓到就是 failed。
+// 两种状态都不会再被自动重抓 —— 只有管理页的「刷新所有图标」能重来。
 //
-// 抓到了：状态写成 ok，图标固化进磁盘，之后永不刷新。
-// 没抓到：试够了就判死成 failed，永久保留首字符图标，不再重试；
-// 没试够就继续保持 pending，等下一轮。
-//
-// 这一步必须无条件落库。旧实现里「失败」只在重试循环正常跑完时才写，
-// 一旦中途超时退出，记录就永远卡在 pending，于是每次打开页面都要重抓一遍 ——
-// 正是要根治的那个毛病。
-func (s *Store) FinishFaviconAttempt(ctx context.Context, host string, totalAttempts int, ok bool, file string, size int64) error {
+// last_attempt_at 一并写入：领取待抓域名时按它排序，刚试过的排最后，
+// 一批里不会反复挑同一个。
+func (s *Store) SettleFavicon(ctx context.Context, host string, attempts int, ok bool, file string, size int64) error {
 	now := time.Now().UnixMilli()
-	if totalAttempts <= 0 {
-		totalAttempts = 1
+	if attempts <= 0 {
+		attempts = 1
 	}
+	status := "failed"
 	if ok {
-		_, err := s.db.ExecContext(ctx,
-			`UPDATE favicons SET file = ?, bytes = ?, status = 'ok',
-			   attempts = attempts + ?, fetched_at = ?, last_used_at = ?
-			 WHERE host = ?`, file, size, totalAttempts, now, now, host)
-		if err != nil {
-			return fmt.Errorf("写入 favicon[%s]: %w", host, err)
-		}
-		return nil
+		status = "ok"
 	}
-	// 没抓到：清掉可能残留的文件字段，状态由累计尝试次数决定。
-	// UPDATE 里的表达式用的都是更新前的值，所以 attempts + ? 不会重复累加。
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE favicons SET file = '', bytes = 0,
-		   attempts = attempts + ?,
-		   status = CASE WHEN attempts + ? >= ? THEN 'failed' ELSE 'pending' END,
-		   fetched_at = ?, last_used_at = ?
-		 WHERE host = ?`, totalAttempts, totalAttempts, totalAttempts, now, now, host)
+		`UPDATE favicons SET file = ?, bytes = ?, status = ?, attempts = ?,
+		   fetched_at = ?, last_used_at = ?, last_attempt_at = ?
+		 WHERE host = ?`,
+		file, size, status, attempts, now, now, now, host)
 	if err != nil {
 		return fmt.Errorf("结算 favicon[%s]: %w", host, err)
 	}

@@ -304,6 +304,11 @@ func (s *Server) handleManageAction(w http.ResponseWriter, r *http.Request) {
 		if name, err = cleanName(r.FormValue("name")); err == nil {
 			if link, err = cleanURL(r.FormValue("url")); err == nil {
 				err = s.store.UpdateLink(ctx, r.FormValue("uid"), name, link)
+				if err == nil {
+					// 改了网址等于换了个站点，新域名同样要排队抓一次图标。
+					// 域名没变的话 QueueFavicons 不会动已有的 ok / failed 记录。
+					s.queueFavicons(uniqueHosts([]string{link}))
+				}
 			}
 		}
 	case "create":
@@ -367,8 +372,14 @@ func (s *Server) createNode(ctx context.Context, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		_, err = s.store.CreateLink(ctx, parent, name, link)
-		return err
+		if _, err = s.store.CreateLink(ctx, parent, name, link); err != nil {
+			return err
+		}
+		// 管理页新建的书签同样要排队抓图标。
+		// 之前只有图标墙的「新增书签」（handleQuickAdd）排了队，
+		// 管理页这条路漏了 —— 表现为「在编辑界面新建的书签永远只有首字符色块」。
+		s.queueFavicons(uniqueHosts([]string{link}))
+		return nil
 	}
 	return userError("只能新建文件夹或书签。")
 }

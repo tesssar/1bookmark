@@ -19,7 +19,7 @@ Just one bookmark. No more merging and no more messing up.
 阶段一、阶段二已完成：数据层、HTML 导入导出、图标墙、搜索、设置页、书签管理、密码保护。
 
 阶段三已完成：favicon 代理与缓存（SSRF 防护 / 6 秒超时 / 50 MB LRU / 8 并发 / 只在首次抓取）。
-Chrome 扩展双向同步尚未实现（见路线图）。
+Chrome 扩展双向同步尚未实现。
 
 ## 快速开始
 
@@ -36,7 +36,34 @@ docker run -d --name 1bookmark \
 镜像同时提供 `linux/amd64` 与 `linux/arm64`，`docker pull` 会自动按本机架构挑选，
 x86 服务器、树莓派、Apple Silicon 都能直接跑。
 
-用 compose 部署见 [`deploy/compose.yaml`](deploy/compose.yaml)。
+也可以用 compose 部署，把下面内容存为 `compose.yaml`：
+
+```yaml
+services:
+  1bookmark:
+    image: tesssar/1bookmark:latest
+    container_name: 1bookmark
+    restart: unless-stopped
+    ports:
+      - "${PORT:-18081}:18081"
+    volumes:
+      - "${DATA_DIR:-./data}:/data"
+    environment:
+      - 1BOOKMARK_ADDR=:18081
+      - 1BOOKMARK_DATA=/data
+      - TZ=Asia/Shanghai
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+```
+
+部署前先用 `docker ps` 确认 `${PORT:-18081}` 没被占用，被占用就换个端口；数据全部落在 `${DATA_DIR:-./data}` 里，备份只需要拷走它：
+
+```bash
+DATA_DIR=/vol1/1000/configs/1bookmark/data PORT=18081 docker compose up -d
+```
 
 ## 版本
 
@@ -123,25 +150,6 @@ CI 会自动构建双架构镜像并推上同名标签，程序本身不用改�
 | `1BOOKMARK_ADDR` | `:18081` | 监听地址 |
 | `1BOOKMARK_DATA` | `/data` | 数据目录 |
 | `TZ` | `Asia/Shanghai` | 时区，影响备份文件名与页面上的时间 |
-
-## 本地开发
-
-本机不需要装 Go，编译验证在容器里做：
-
-```bash
-make sync     # 代码同步到构建机
-make check    # 容器里跑 go vet + go build + go test
-make tidy     # 容器里跑 go mod tidy，并把 go.mod/go.sum 拉回本机
-```
-
-## 路线图
-
-| 阶段 | 内容 | 状态 |
-|---|---|---|
-| 一 | 数据层 + HTML 导入 + 图标墙 + 搜索 + 设置页 + 书签管理 | 已完成 |
-| 二 | 密码保护（bcrypt / 失败锁定 / HttpOnly 会话 / 账户管理） | 已完成 |
-| 三 | favicon 代理与缓存（SSRF 防护 / 6 秒超时 / 50 MB LRU / 8 并发 / 只在首次抓取） | 已完成 |
-| 四 | Chrome 扩展双向同步 | 未开始 |
 
 ## 许可证
 

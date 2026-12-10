@@ -48,16 +48,13 @@
 
 {{define "tile"}}
 {{if .IsFolder}}
-{{/* 文件夹：里面直接放书签的九宫格预览（Safari 的做法）；没有书签时退回玻璃文件夹图标。
-     每个小格自带首字母色块，图标抓到了就盖在上面，没有就只显示首字符。 */}}
+{{/* 文件夹：里面直接放书签的九宫格预览；没有书签时退回玻璃文件夹图标。 */}}
 <span class="icon folder{{if .Preview}} has-preview{{end}}">
   {{if .Preview}}
   <span class="mini">
     {{range .Preview}}
     <span class="mini-cell c{{.Color}}">
       <span class="initial">{{.Initial}}</span>
-      {{if .FavURL}}<img class="mini-fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-           onload="this.parentNode.classList.add('has-fav')">{{end}}
     </span>
     {{end}}
   </span>
@@ -67,12 +64,8 @@
   {{if and .ShowBadge (gt .Count 0)}}<span class="badge">{{.Count}}</span>{{end}}
 </span>
 {{else}}
-{{/* 域名图标：只有后台已经抓好时才渲染 <img>，并用 has-fav 盖掉首字母。
-     没抓好就不渲染图片，浏览器不会显示破碎的图标，只显示首字符色块。 */}}
 <span class="icon letter c{{.Color}}">
   <span class="initial">{{.Initial}}</span>
-  {{if .FavURL}}<img class="fav" src="{{.FavURL}}" alt="" loading="lazy" decoding="async"
-       onload="this.parentNode.classList.add('has-fav')">{{end}}
 </span>
 {{end}}
 {{end}}

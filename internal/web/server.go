@@ -13,11 +13,11 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -42,17 +42,13 @@ const (
 	bgNameRegex     = `^bg-\d{8}-\d{4}(-\d+)?\.(png|jpg|webp|gif)$`
 
 	// meta 键
-	metaSkipNames  = "import_skip_names"
-	metaBgPreset   = "background_preset"
-	metaBgImage    = "background_image"
-	metaBgTone     = "background_tone"
-	metaAppearance = "appearance_mode"
+	metaSkipNames   = "import_skip_names"
+	metaBgPreset    = "background_preset"
+	metaBgImage     = "background_image"
+	metaBgTone      = "background_tone"
+	metaAppearance  = "appearance_mode"
 	metaFolderBadge = "folder_badge"
-	metaLastImport = "last_import"
-	// metaFaviconVer 是图标缓存的版本号：每次「刷新所有图标」加一，
-	// 图标地址带上它，浏览器就不会继续用缓存里的旧图标。
-	metaFaviconVer = "favicon_version"
-
+	metaLastImport  = "last_import"
 	defaultSkipNames = "收藏夹栏, 个人收藏, 书签栏"
 	defaultPreset    = "dusk"
 
@@ -86,14 +82,12 @@ func isPreset(key string) bool {
 
 // Server 是 HTTP 服务。
 type Server struct {
-	store        *store.Store
-	tmpl         *template.Template
-	backupDir    string
-	pendingDir   string
-	bgDir        string
-	favicons     *faviconFetcher
-	faviconWorker *faviconWorker
-	mux          *http.ServeMux
+	store         *store.Store
+	tmpl          *template.Template
+	backupDir     string
+	pendingDir    string
+	bgDir         string
+	mux           *http.ServeMux
 }
 
 // New 构造服务。dataDir 是挂载的数据目录，备份、暂存文件与背景图都落在它下面。
@@ -113,10 +107,8 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 		backupDir:  filepath.Join(dataDir, "backups"),
 		pendingDir: filepath.Join(dataDir, "tmp"),
 		bgDir:      filepath.Join(dataDir, "background"),
-		favicons:   newFaviconFetcher(st, dataDir),
 		mux:        http.NewServeMux(),
 	}
-	s.faviconWorker = newFaviconWorker(st, s.favicons)
 
 	s.mux.HandleFunc("GET /{$}", s.handleRoot)
 	s.mux.HandleFunc("GET /f/{uid}", s.handleFolder)
@@ -139,7 +131,6 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("GET /settings/reset", s.handleResetPage)
 	s.mux.HandleFunc("POST /settings/reset", s.handleReset)
 	s.mux.HandleFunc("GET /background/{name}", s.handleBackgroundImage)
-	s.mux.HandleFunc("GET /favicon/{host}", s.handleFavicon)
 
 	s.mux.HandleFunc("GET /import", s.handleImportRedirect)
 	s.mux.HandleFunc("POST /import", s.handleImportUpload)
@@ -153,14 +144,22 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("POST /manage/action", s.handleManageAction)
 	s.mux.HandleFunc("POST /manage/done", s.handleManageDone)
 	s.mux.HandleFunc("POST /manage/cancel", s.handleManageCancel)
-	s.mux.HandleFunc("POST /manage/favicons/refresh", s.handleFaviconRefresh)
 	s.mux.HandleFunc("GET /manage/targets", s.handleManageTargets)
 
-	// 静态资源：必须每次向服务端确认是否更新，不能让浏览器一直用缓存里的旧版本。
-	// 之前用 http.FileServerFS 的默认行为，手机上装过一次就把 app.css 一直缓存着，
-	// 新版界面改完在手机上完全看不到变化。
-	// no-cache 不是「不缓存」：浏览器仍会缓存，但每次都会带 If-None-Match 问一次，
-	// 文件没变返回 304（不传正文），变了立刻拿到新的。
+	// logo 是 122 KB 的 PNG，改版频率极低，却因为下面那条 no-cache 规则
+	// 每次进子目录都要重新验证一次 —— 用户看到的就是「logo 每次都重新刷」。
+	// 单独给它 immutable：浏览器下载一次后直接走本地缓存，再不产生往返。
+	// 真要换 logo 时改一下文件名或查询串即可（见模板里的 ?v）。
+	s.mux.Handle("GET /static/logo.png", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		staticFile(w, r, static, "logo.png")
+	}))
+
+	// 其它静态资源（css/js）：必须每次向服务端确认是否更新，不能让浏览器
+	// 一直用缓存里的旧版本 —— 手机上装过一次就把 app.css 缓存住、
+	// 新版界面改完看不到变化的问题就是这么来的。
+	// no-cache 不是「不缓存」：浏览器仍会缓存，但每次带 If-None-Match 问一次，
+	// 没变返回 304（不传正文），变了立刻拿到新的。
 	staticFS := http.StripPrefix("/static/", http.FileServerFS(static))
 	s.mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
@@ -168,6 +167,24 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	}))
 
 	return s, nil
+}
+
+// staticFile 从内嵌的静态目录读一个固定文件输出。
+// 用于需要单独设置缓存头的资源（如 logo.png）。
+func staticFile(w http.ResponseWriter, r *http.Request, dir fs.FS, name string) {
+	data, err := fs.ReadFile(dir, name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	info, err := fs.Stat(dir, name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", mime.TypeByExtension(filepath.Ext(name)))
+	w.Header().Set("ETag", fmt.Sprintf(`"%s-%d"`, name, info.Size()))
+	http.ServeContent(w, r, name, info.ModTime(), bytes.NewReader(data))
 }
 
 // ServeHTTP 在 auth.go 里：先过登录校验，再交给路由。
@@ -234,8 +251,7 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 	}
 	data.Crumbs = crumbsFrom(crumbs)
 	previews := s.folderPreviews(ctx, uid)
-	data.Tiles = tilesFrom(children, s.faviconVersion(ctx), previews, s.folderBadge(ctx),
-		s.haveIcons(ctx, wallHosts(children, previews)))
+	data.Tiles = tilesFrom(children, previews, s.folderBadge(ctx))
 	data.CurrentUID = uid
 
 	// 顶栏右上角齿轮左边放一个「编辑」按钮：进入当前层级的编辑模式。
@@ -245,33 +261,7 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 	s.render(w, http.StatusOK, "wall.html", data)
 }
 
-// wallHosts 收集这一层渲染时会用到的所有域名（书签 + 九宫格预览里的）。
-func wallHosts(children []store.Child, previews map[string][]store.PreviewLink) []string {
-	var urls []string
-	for _, c := range children {
-		if c.Kind == store.KindFolder {
-			for _, p := range previews[c.UID] {
-				urls = append(urls, p.URL)
-			}
-			continue
-		}
-		urls = append(urls, c.URL)
-	}
-	return uniqueHosts(urls)
-}
 
-// faviconVersion 读出图标缓存的版本号（没有记录时按 1 算）。
-func (s *Server) faviconVersion(ctx context.Context) int {
-	raw, err := s.store.GetMeta(ctx, metaFaviconVer)
-	if err != nil {
-		return 1
-	}
-	v, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || v < 1 {
-		return 1
-	}
-	return v
-}
 
 // folderPreviews 取当前层各文件夹的九宫格预览；拿不到就返回空表，
 // 文件夹图标退回成普通的玻璃文件夹，不影响页面。
@@ -286,23 +276,6 @@ func (s *Server) folderPreviews(ctx context.Context, uid string) map[string][]st
 	return previews
 }
 
-// haveIcons 返回一个判定函数：某个域名是否已经抓到图标（状态 ok）。
-//
-// 页面渲染前先把这层涉及的域名一次性查出来缓存好，
-// 模板里就不会出现 <img> 指向一个还不存在的图标 —— 也就没有破碎图标。
-func (s *Server) haveIcons(ctx context.Context, hosts []string) func(string) bool {
-	set := make(map[string]bool, len(hosts))
-	for _, h := range hosts {
-		rec, ok, err := s.store.FaviconStatus(ctx, h)
-		if err != nil {
-			continue
-		}
-		if ok && rec.Status == "ok" {
-			set[h] = true
-		}
-	}
-	return func(h string) bool { return set[h] }
-}
 
 // ---------- 搜索 ----------
 
@@ -511,10 +484,6 @@ func (s *Server) applyImport(w http.ResponseWriter, r *http.Request, tree *store
 		return
 	}
 
-	// 导入完成后排队抓图标：页面先显示首字符图标，
-	// 后台最多试 3 次（每次隔 3 秒），成功就固化，失败就永久保留首字符。
-	s.queueFavicons(treeHosts(tree))
-
 	info, err := json.Marshal(importInfo{
 		Source:  "html-import",
 		At:      time.Now().UnixMilli(),
@@ -623,28 +592,4 @@ func countTree(root *store.TreeNode) store.Stats {
 		walk(root.Children)
 	}
 	return st
-}
-
-// treeHosts 从内存树里收集所有书签的域名（去重），用于排队抓图标。
-func treeHosts(root *store.TreeNode) []string {
-	var urls []string
-	var walk func(nodes []*store.TreeNode)
-	walk = func(nodes []*store.TreeNode) {
-		for _, n := range nodes {
-			if n == nil {
-				continue
-			}
-			if n.IsFolder {
-				walk(n.Children)
-				continue
-			}
-			if n.URL != "" {
-				urls = append(urls, n.URL)
-			}
-		}
-	}
-	if root != nil {
-		walk(root.Children)
-	}
-	return uniqueHosts(urls)
 }

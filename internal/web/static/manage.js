@@ -382,32 +382,5 @@
     if (fn) fn();
   });
 
-  // ---------- 刷新所有图标 ----------
-
-  // 按钮在工具条外面（它对整库生效，不依赖当前选中了什么）。
-  var refreshBtn = document.getElementById("refresh-icons");
-  if (refreshBtn) {
-    refreshBtn.addEventListener("click", function () {
-      if (!window.confirm("重新去每个站点取一遍最新图标？\n图标会在后台陆续更新，页面稍后刷新。")) return;
-      refreshBtn.disabled = true;
-      refreshBtn.textContent = "正在刷新…";
-      fetch("/manage/favicons/refresh", { method: "POST" })
-        .then(function (res) {
-          return res.json().catch(function () {
-            return { ok: false, error: "服务端返回了无法解析的内容。" };
-          });
-        })
-        .then(function (data) {
-          if (!data || !data.ok) throw new Error((data && data.error) || "刷新失败");
-          window.location.reload();
-        })
-        .catch(function (err) {
-          refreshBtn.disabled = false;
-          refreshBtn.textContent = "刷新所有图标";
-          fail(err.message);
-        });
-    });
-  }
-
   refreshToolbar();
 })();

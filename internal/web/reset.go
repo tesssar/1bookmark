@@ -29,9 +29,6 @@ func (s *Server) handleResetPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Stats = st
 
-	if icons, err := s.store.ListFavicons(ctx); err == nil {
-		data.FaviconCount = len(icons)
-	}
 	if entries, err := os.ReadDir(s.backupDir); err == nil {
 		data.BackupCount = len(entries)
 	}
@@ -57,24 +54,14 @@ func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 先记下磁盘上要清的目录内容，ResetAll 会清掉索引，索引没了就找不到文件了。
-	favicons, _ := s.store.ListFavicons(ctx)
-
 	if err := s.store.ResetAll(ctx); err != nil {
 		log.Printf("恢复出厂设置失败: %v", err)
 		s.renderError(w, r, http.StatusInternalServerError, "重置失败", "服务端出了点问题，请稍后重试。")
 		return
 	}
 
-	// 磁盘上的派生文件跟着清：背景图、favicon、备份、暂存上传。
+	// 磁盘上的派生文件跟着清：背景图、备份、暂存上传。
 	s.dropBackgroundImage(ctx)
-	for _, f := range favicons {
-		if faviconNameRe.MatchString(f.File) {
-			if err := os.Remove(filepath.Join(s.favicons.dir, f.File)); err != nil && !os.IsNotExist(err) {
-				log.Printf("清理 favicon 文件失败: %v", err)
-			}
-		}
-	}
 	s.clearDir(s.backupDir)
 	s.clearDir(s.pendingDir)
 
@@ -169,10 +156,6 @@ func (s *Server) handleQuickAdd(w http.ResponseWriter, r *http.Request) {
 	if parent != "" {
 		target = "/f/" + parent
 	}
-
-	// 新增书签后立刻排队抓图标：页面先显示首字符图标，
-	// 后台最多试 3 次（每次隔 3 秒），成功就固化，失败就永久保留首字符。
-	s.queueFavicons(uniqueHosts([]string{rawURL}))
 
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }

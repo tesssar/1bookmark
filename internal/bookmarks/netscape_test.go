@@ -2,7 +2,10 @@ package bookmarks
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -308,3 +311,42 @@ func TestSkipTopLevelOnlyTopLevel(t *testing.T) {
 		t.Fatal("子层里的同名文件夹不该被拆掉")
 	}
 }
+
+// 造一个最小的合法 PNG（1×1），用于 ICON 解析测试。
+// PNG 结构：signature + IHDR + IDAT + IEND，这里用 Go 标准库 image/png 生成。
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestParseKeepsICON(t *testing.T) {
+	b64 := base64.StdEncoding.EncodeToString(tinyPNG(t))
+	src := `<DL><p>
+    <DT><A HREF="https://with-icon.example" ICON="data:image/png;base64,` + b64 + `">有图标</A>
+    <DT><A HREF="https://plain.example">没图标</A>
+</DL><p>`
+
+	root, err := Parse(strings.NewReader(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byURL := map[string]*store.TreeNode{}
+	for _, n := range root.Children {
+		byURL[n.URL] = n
+	}
+	// ICON 属性被忽略，书签本身应能正常解析
+	with := byURL["https://with-icon.example"]
+	if with == nil || with.Name != "有图标" || with.URL != "https://with-icon.example" {
+		t.Fatalf("带 ICON 的书签应正常解析: %+v", with)
+	}
+	plain := byURL["https://plain.example"]
+	if plain == nil || plain.Name != "没图标" || plain.URL != "https://plain.example" {
+		t.Fatalf("没 ICON 的书签应正常解析: %+v", plain)
+	}
+}
+

@@ -7,7 +7,7 @@ import (
 
 // 恢复出厂设置。
 
-// ResetAll 把书签、外观设置、导入选项、favicon 缓存全部清空，回到刚装好的状态。
+// ResetAll 把书签、外观设置、导入选项全部清空，回到刚装好的状态。
 //
 // 刻意保留三样东西：
 //   - auth（账户密码）：清掉的话用户会被锁在门外，只能删库重来
@@ -29,7 +29,6 @@ func (s *Store) ResetAll(ctx context.Context) error {
 	for _, stmt := range []string{
 		`DELETE FROM links`,
 		`DELETE FROM folders`,
-		`DELETE FROM favicons`,
 		// schema_version 属于结构信息，不算用户数据
 		`DELETE FROM meta WHERE key <> 'schema_version'`,
 		// 自增序号也归零，新建节点的 id 从 1 重新开始

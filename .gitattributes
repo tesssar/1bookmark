@@ -1,0 +1,2 @@
+# 脚本必须 LF：sh 在 CRLF 下会直接报 bad interpreter
+*.sh text eol=lf

@@ -1,0 +1,86 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{.Title}} · 1bookmark</title>
+<link rel="icon" href="/static/logo.png">
+<link rel="stylesheet" href="/static/app.css">
+{{if .HasImage}}<link rel="preload" as="image" href="{{.BgImageURL}}">
+{{/* 选择器必须比 app.css 里的 .bg-<预设> .backdrop (0,2,0) 更具体，
+     否则预设渐变会盖掉自定义图。用 body.has-image .backdrop (0,2,1)。 */}}
+<style>body.has-image .backdrop{background-image:url("{{.BgImageURL}}")}</style>{{end}}
+</head>
+<body class="bg-{{.BackgroundPreset}} {{.ToneMode}}{{if .HasImage}} has-image{{end}}">
+<div class="backdrop" aria-hidden="true"></div>
+{{end}}
+
+{{define "topbar"}}
+<header class="bar glass">
+  <nav class="crumbs" aria-label="当前位置">
+    {{/* 品牌位就是导航本身：根层点回首页，子层级点等于「返回上一级」。
+         不再单放返回键 —— 顶栏左侧只留一条对齐线，logo 与首列书签图标同一条竖线。 */}}
+    <a class="brand" href="{{if .ShowBack}}{{.BackHref}}{{else}}/{{end}}"
+       aria-label="{{if .ShowBack}}返回上一级{{else}}1bookmark 首页{{end}}"{{if .ShowBack}} title="返回上一级"{{end}}>
+      <img src="/static/logo.png" alt="1bookmark" width="256" height="256">
+    </a>
+    {{range .Crumbs}}<span class="sep">&#8250;</span><a href="/f/{{.UID}}">{{.Name}}</a>{{end}}
+  </nav>
+  <form class="search" action="/search" method="get" role="search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="搜索书签" aria-label="搜索书签">
+  </form>
+  {{/* 顶栏右上角：编辑（进入编辑模式）+ 齿轮（设置）。
+     管理入口原来在页脚，页脚精简成只剩品牌与版本号之后，入口挪到这里。
+     「进入编辑模式」走 POST：进入时重拍一份撤销快照，这一轮的改动才能被取消。 */}}
+  {{if .ShowEdit}}<form class="edit-form" method="post" action="/manage/edit">
+    <input type="hidden" name="parent" value="{{.CurrentUID}}">
+    <button type="submit" class="edit" aria-label="编辑书签">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+    </button>
+  </form>{{end}}
+  <a class="gear" href="/settings" aria-label="设置">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1 1.7 1.7 0 0 0 .3 1.8z"/></svg>
+  </a>
+</header>
+<script src="/static/search.js" defer></script>
+{{end}}
+
+{{define "tile"}}
+{{if .IsFolder}}
+{{/* 文件夹：里面直接放书签的九宫格预览；没有书签时退回玻璃文件夹图标。 */}}
+<span class="icon folder{{if .Preview}} has-preview{{end}}">
+  {{if .Preview}}
+  <span class="mini">
+    {{range .Preview}}
+    <span class="mini-cell c{{.Color}}">
+      <span class="initial">{{.Initial}}</span>
+    </span>
+    {{end}}
+  </span>
+  {{else}}
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.4a2 2 0 0 1 1.5.7l1 1.3a1 1 0 0 0 .8.4h6.3A2.5 2.5 0 0 1 21 9.9v7.6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>
+  {{end}}
+  {{if and .ShowBadge (gt .Count 0)}}<span class="badge">{{.Count}}</span>{{end}}
+</span>
+{{else}}
+<span class="icon letter c{{.Color}}">
+  <span class="initial">{{.Initial}}</span>
+</span>
+{{end}}
+{{end}}
+
+{{define "foot"}}
+{{if not .Login}}
+{{/* 页脚只留品牌与版本号。首页 / 管理入口都搬到了顶栏：
+     「管理」变成了齿轮左边的编辑按钮，首页是顶栏左上角的品牌位。 */}}
+<footer class="foot">
+  <span class="foot-brand">1bookmark</span>
+  {{/* 版本号由编译期注入（internal/version）。本地自编的二进制是 "dev"，
+       一眼能分清正式镜像和自己编的。 */}}
+  <span class="sep">·</span>
+  <span class="ver">{{.Version}}</span>
+</footer>
+{{end}}
+</body>
+</html>
+{{end}}

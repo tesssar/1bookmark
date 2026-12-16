@@ -1,0 +1,22 @@
+{{/* 搜索框实时筛选的结果片段。只含列表本身，外壳由 search.js 套上。 */}}
+{{if .Query}}
+  {{if .Hits}}
+  <p class="count">找到 {{len .Hits}} 条</p>
+  <ul class="hits">
+    {{range .Hits}}
+    <li>
+      <a class="hit glass" href="{{.URL}}" target="_blank" rel="noreferrer noopener">
+        <span class="icon letter c{{.Color}} small">{{.Initial}}</span>
+        <span class="meta">
+          <span class="title">{{.Title}}</span>
+          <span class="url">{{.URL}}</span>
+          {{if .Path}}<span class="path">位于 {{.Path}}</span>{{end}}
+        </span>
+      </a>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="empty">没有匹配「{{.Query}}」的书签。</p>
+  {{end}}
+{{end}}

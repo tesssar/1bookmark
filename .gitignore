@@ -1,0 +1,76 @@
+# If you prefer the allow list template instead of the deny list, see community template:
+# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
+#
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+*.out
+coverage.html
+coverage.txt
+coverage.xml
+*.coverprofile
+profile.cov
+
+# Dependency directories (remove the comment below to include it)
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# env file
+.env
+
+# Editor/IDE
+# .idea/
+# .vscode/
+
+# macOS
+.DS_Store
+
+# 本地验证产物
+/dist/
+
+# --- 1bookmark: 公开仓库红线，绝不提交 ---
+# 运行时数据目录（数据库、备份、favicon 缓存全部在里面）
+/data/
+data/
+
+# SQLite 数据库及其 WAL/SHM 附属文件
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# 导出备份
+backups/
+*.html.bak
+
+# favicon 缓存
+/favicons/
+favicon-cache/
+
+# 本地验证用的书签样本（可能含私人书签）
+/testdata/*.html
+!/testdata/README.md
+
+# 任何本地覆盖配置与凭证
+.env.*
+*.local
+*.pem
+*.key
+secrets/
+
+# --- 1bookmark: 私有素材，绝不入库 ---
+# logo 原始设计稿（主logo.PNG 等）。正式资源是 internal/web/static/logo.png，
+# 仓库里只需要那一张；原始素材只留在本地，删了就找不回来。
+/icons/

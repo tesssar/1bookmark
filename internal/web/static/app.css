@@ -1,0 +1,1279 @@
+/* 1bookmark — 样式遵循 Apple Human Interface Guidelines（iOS 26 / Liquid Glass）。
+ *
+ * 材质分层（HIG > Materials）：
+ *   「Don't use Liquid Glass in the content layer.」
+ *   - 控件与导航层（顶栏、工具条、弹窗、按钮）→ Liquid Glass
+ *   - 内容层（图标墙的书签与文件夹）→ 标准材质 / 实心图标
+ *
+ * 其他要点：
+ *   - 命中区不小于 44×44 pt（HIG > Buttons / Accessibility）
+ *   - 正文 17 pt，最小 11 pt（HIG > Typography）
+ *   - 用系统蓝与系统红，不自造颜色（HIG > Color）
+ *   - 布局按可用宽度决定，不按设备型号（HIG > Layout）
+ *   - 文字明暗由背景决定，不跟系统深浅色走（自定义背景图会打破系统假设） */
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+
+  /* 布局 */
+  --pad-x: 16px;
+  /* 桌面：列宽固定 92px，图标 64px，列数按可用宽度自动决定。 */
+  --col-w: 92px;
+  --icon-w: 64px;
+
+  /* 圆角体系：全站只用这一套，不再出现随手写的字面量。
+     HIG 的圆角是「连续曲线」（corner curve），这里用最接近的等效值：
+     - 图标 15px ≈ 边长的 22.5%
+     - 输入框 12px 对应 iOS 文本框
+     - 卡片 / 顶栏 22px
+     - 按钮与搜索框是胶囊 */
+  --radius-icon: 15px;
+  --radius-field: 12px;
+  --radius-card: 22px;
+  --radius-bar: 22px;
+  --radius-pill: 999px;
+
+  /* 控件尺寸：HIG 要求的最小命中区 */
+  --hit: 44px;
+  /* 顶栏右上角那三个按钮：跟产品 logo（也在顶栏里）同尺寸，
+     不再用 44px 的通用命中区 —— 否则它们会显得比 logo 大一圈。 */
+  --bar-hit: 30px;
+
+  /* 间距体系 */
+  --gap-tight: 8px;
+  --gap: 14px;
+  --gap-wide: 22px;
+}
+
+/* ---------- 配色：按背景明暗分三套 ---------- */
+
+/* 背景偏亮 → 深色字 + 白色光晕 */
+body.on-light {
+  --text: #1c1c1e;
+  --sub: rgba(60, 60, 67, 0.72);
+  --halo: rgba(255, 255, 255, 0.92);
+  --halo-soft: rgba(255, 255, 255, 0.6);
+  --glass-hi: rgba(255, 255, 255, 0.52);
+  --glass-lo: rgba(255, 255, 255, 0.2);
+  /* 亮背景上：提饱和、略微提亮，让材质更通透 */
+  --glass-sat: 180%;
+  --glass-bri: 1.04;
+  --ring: rgba(255, 255, 255, 0.92);
+  --ring-dim: rgba(255, 255, 255, 0.4);
+  --shadow: rgba(16, 24, 48, 0.38);
+  --field: rgba(255, 255, 255, 0.62);
+  --hairline: rgba(60, 60, 67, 0.16);
+  --scrim: rgba(255, 255, 255, 0.1);
+  --link: #0088ff;          /* 系统蓝 light：0,136,255 */
+  --danger: #ff383c;        /* 系统红 light：255,56,60 */
+  --badge-bg: rgba(255, 255, 255, 0.92);
+  --badge-text: rgba(28, 28, 30, 0.88);
+  --warn-bg: rgba(255, 204, 0, 0.22);
+  --warn-text: #6b4700;
+  --sheet-dim: rgba(12, 16, 28, 0.32);
+  /* 图标材质：亮背景上填充要淡，靠模糊后的背景撑体积 */
+  --folder-hi: rgba(255, 255, 255, 0.42);
+  --folder-lo: rgba(255, 255, 255, 0.18);
+  /* 浮在内容之上的面板：必须够实，底下的字不能透上来 */
+  --live-hi: rgba(255, 255, 255, 0.94);
+  --live-lo: rgba(250, 250, 252, 0.9);
+  --tile-sat: 190%;
+  --tile-bri: 1.06;
+  color-scheme: light;
+}
+
+/* 背景偏暗 → 浅色字 + 深色光晕 */
+body.on-dark,
+body.on-mixed {
+  --text: #f5f5f7;
+  --sub: rgba(235, 235, 245, 0.78);
+  --halo: rgba(0, 0, 0, 0.88);
+  --halo-soft: rgba(0, 0, 0, 0.55);
+  /* 暗色模式的材质用深色磨砂底（HIG > Materials > Dark mode），
+     不能继续用白色半透明 —— 遇到照片里的亮区会几乎全透，文字直接落在照片上。 */
+  --glass-hi: rgba(62, 62, 70, 0.66);
+  --glass-lo: rgba(38, 38, 44, 0.56);
+  /* 暗背景上：玻璃后面的照片必须压暗，否则照片里的亮区会跟浅色字打架。
+     饱和度也收一点，避免暗部颜色被拉得发脏。 */
+  --glass-sat: 130%;
+  --glass-bri: 0.78;
+  --ring: rgba(255, 255, 255, 0.28);
+  --ring-dim: rgba(255, 255, 255, 0.12);
+  --shadow: rgba(0, 0, 0, 0.6);
+  --field: rgba(118, 118, 128, 0.28);
+  --hairline: rgba(255, 255, 255, 0.2);
+  --scrim: rgba(0, 0, 0, 0.2);
+  --link: #0091ff;          /* 系统蓝 dark：0,145,255 */
+  --danger: #ff4245;        /* 系统红 dark：255,66,69 */
+  --badge-bg: rgba(58, 60, 68, 0.92);
+  --badge-text: rgba(245, 245, 247, 0.92);
+  --warn-bg: rgba(255, 204, 0, 0.18);
+  --warn-text: #ffd66b;
+  --sheet-dim: rgba(0, 0, 0, 0.5);
+  --folder-hi: rgba(255, 255, 255, 0.2);
+  --folder-lo: rgba(255, 255, 255, 0.08);
+  --live-hi: rgba(44, 44, 50, 0.95);
+  --live-lo: rgba(34, 34, 40, 0.92);
+  --tile-sat: 170%;
+  --tile-bri: 1.12;
+  color-scheme: dark;
+}
+
+/* 明暗混杂的照片：光晕加厚、背景再压暗一层 */
+body.on-mixed {
+  --halo: rgba(0, 0, 0, 0.95);
+  --halo-soft: rgba(0, 0, 0, 0.72);
+  --scrim: rgba(0, 0, 0, 0.3);
+  /* 混杂照片里既有亮区也有暗区，玻璃底要更不透明、后面压得更暗 */
+  --glass-hi: rgba(58, 58, 66, 0.78);
+  --glass-lo: rgba(34, 34, 40, 0.7);
+  --glass-sat: 110%;
+  --glass-bri: 0.66;
+  /* 图标同理：混杂照片上填充要更实一点，否则亮区会把图标吃掉 */
+  --folder-hi: rgba(255, 255, 255, 0.3);
+  --folder-lo: rgba(255, 255, 255, 0.16);
+  --live-hi: rgba(48, 48, 54, 0.95);
+  --live-lo: rgba(38, 38, 44, 0.92);
+  --tile-sat: 150%;
+  --tile-bri: 0.9;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  color: var(--text);
+  /* HIG > Typography：iOS 正文默认 17 pt */
+  font: 17px/1.47 var(--font);
+  -webkit-font-smoothing: antialiased;
+  /* 兜底底色：自定义背景图加载失败时露出这一层，必须跟文字明暗一致，
+     否则会出现「浅色字落在浅色底」这种看不清的情况。 */
+  background: #cfd8e6;
+  /* 光晕策略：任何背景上都保证文字有一圈描边感 */
+  text-shadow: 0 0 1px var(--halo), 0 1px 2px var(--halo), 0 0 12px var(--halo-soft);
+}
+
+body.on-dark,
+body.on-mixed {
+  background: #1c1c22;
+}
+
+a { color: var(--link); }
+
+/* ---------- 背景 ---------- */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.bg-aurora .backdrop {
+  background-image:
+    radial-gradient(60% 55% at 12% 8%, #7ad7ff 0%, transparent 60%),
+    radial-gradient(55% 50% at 88% 12%, #b79bff 0%, transparent 62%),
+    radial-gradient(60% 60% at 78% 88%, #ffc3a8 0%, transparent 60%),
+    radial-gradient(50% 55% at 10% 92%, #9df0c8 0%, transparent 60%),
+    linear-gradient(160deg, #eaf1fb, #dbe4f3);
+}
+
+.bg-dusk .backdrop {
+  background-image:
+    radial-gradient(60% 55% at 15% 10%, #ff9e7a 0%, transparent 60%),
+    radial-gradient(55% 55% at 85% 15%, #c56cf0 0%, transparent 62%),
+    radial-gradient(60% 60% at 70% 90%, #5b7bff 0%, transparent 60%),
+    linear-gradient(160deg, #2b2350, #4a2f5e);
+}
+
+.bg-ocean .backdrop {
+  background-image:
+    radial-gradient(60% 55% at 10% 15%, #5ee0e0 0%, transparent 60%),
+    radial-gradient(55% 55% at 90% 10%, #4a8dff 0%, transparent 62%),
+    radial-gradient(60% 60% at 60% 95%, #7ef0c0 0%, transparent 60%),
+    linear-gradient(160deg, #dff3fb, #cfe6f6);
+}
+
+.bg-forest .backdrop {
+  background-image:
+    radial-gradient(60% 55% at 18% 12%, #a6e88f 0%, transparent 60%),
+    radial-gradient(55% 55% at 85% 18%, #f5d67a 0%, transparent 62%),
+    radial-gradient(60% 60% at 72% 92%, #6fd3b6 0%, transparent 60%),
+    linear-gradient(160deg, #e6f4e2, #d3e9d6);
+}
+
+.bg-mono .backdrop {
+  background-image:
+    radial-gradient(60% 55% at 15% 12%, #c9d2e0 0%, transparent 60%),
+    radial-gradient(55% 55% at 88% 20%, #aab4c6 0%, transparent 62%),
+    linear-gradient(160deg, #eef1f6, #d9dfe9);
+}
+
+/* 背景遮罩：预设渐变和自定义图片都要盖一层。
+ * 之前只给 .has-image 加，结果预设背景在暗主题下完全没被压暗，
+ * 浅色文字直接落在亮背景上读不出来。 */
+.backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+
+/* 用户手动选了和背景亮度相反的主题：遮罩要够狠，背景得真的暗下来 / 亮起来 */
+body.force-dark .backdrop::after { background: rgba(0, 0, 0, 0.58); }
+body.force-light .backdrop::after { background: rgba(255, 255, 255, 0.45); }
+
+/* ---------- Liquid Glass：只给控件与导航层用 ---------- */
+
+.glass {
+  position: relative;
+  background: linear-gradient(180deg, var(--glass-hi), var(--glass-lo));
+  /* 同心 ring：不用 border，避免边框与内阴影圆角基准不同造成的「两层错位」 */
+  box-shadow:
+    0 0 0 1px var(--ring-dim),
+    inset 0 1px 0 0 var(--ring),
+    inset 0 -1px 0 0 var(--ring-dim),
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 16px 36px -18px var(--shadow);
+  /* 兜底：body 没带明暗类时，用亮色那套字面量；下面带 var 的那条会覆盖它。
+     没有这行的话，一旦变量未定义，整条声明会被浏览器丢弃，玻璃直接变成不透明块。 */
+  backdrop-filter: saturate(180%) blur(28px) brightness(1.04);
+  -webkit-backdrop-filter: saturate(180%) blur(28px) brightness(1.04);
+  backdrop-filter: saturate(var(--glass-sat)) blur(28px) brightness(var(--glass-bri));
+  -webkit-backdrop-filter: saturate(var(--glass-sat)) blur(28px) brightness(var(--glass-bri));
+}
+
+/* 镜面反光：左上角一道斜向高光 */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.08) 28%, rgba(255, 255, 255, 0) 48%);
+}
+
+/* ---------- 顶部栏（导航层） ---------- */
+
+.bar {
+  /* 顶栏两端不靠魔法数字对齐，直接压在书签列的「图标边缘」上：
+     左侧 padding = 页边距 + 图标在列内的居中内缩，logo 左沿正好落在首列图标左沿；
+     右侧同一条算式，齿轮右沿落在末列图标右沿。九宫格用 space-between，
+     末列始终贴着内容区右沿，所以列数多少都成立。 */
+  --logo-inset: calc((var(--col-w) - var(--icon-w)) / 2);
+
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  max-width: 980px;
+  margin: 12px auto 0;
+  padding: 6px 0;
+  padding-left: calc(max(var(--pad-x), env(safe-area-inset-left)) + var(--logo-inset));
+  padding-right: calc(max(var(--pad-x), env(safe-area-inset-right)) + var(--logo-inset));
+  border-radius: var(--radius-bar);
+  /* 顶栏本身就是磨砂材质，文字不需要 body 上那圈光晕。
+     不关掉的话，深色模式下 12px 的黑色柔光会在标题周围糊出一块矩形黑影。 */
+  text-shadow: none;
+}
+
+/* 齿轮：设置入口，悬停只给一层浅底，不抢品牌位的注意力。 */
+.gear:hover { background: var(--field); }
+
+.crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 15px;
+}
+
+.crumbs a { color: var(--sub); text-decoration: none; }
+.crumbs a:last-child { color: var(--text); font-weight: 600; }
+.crumbs .sep, .foot .sep { color: var(--sub); opacity: 0.7; }
+
+/* 品牌位：主 logo 本身就是一个自带圆角的方形按钮，点击回根层。
+   顶栏与登录页共用同一张图（logo.png），尺寸与圆角自然统一。 */
+.brand {
+  flex: none;
+  margin-right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.brand:hover { opacity: 0.86; }
+.brand:active { transform: scale(0.94); }
+.brand img {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+/* 搜索框：收起时是一个圆形放大镜按钮，聚焦或已有内容时展开成完整输入框。
+   桌面端与手机端保持一致 —— 两套尺寸会让顶栏在不同设备上看起来像两个产品。
+   占位文字收起时透明，只露出放大镜 —— 靠 :placeholder-shown 判断有没有内容。 */
+.search { flex: none; margin-left: 6px; position: relative; }
+
+.search input {
+  width: var(--bar-hit);
+  height: var(--bar-hit);
+  min-height: var(--bar-hit);
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  color: transparent;
+  caret-color: transparent;
+  background-color: var(--field);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 17px 17px;
+  border: 0;
+  box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  border-radius: var(--radius-pill);
+  outline: none;
+  text-shadow: none;
+  transition: width 0.22s ease, padding 0.22s ease;
+}
+
+.search input::placeholder { color: transparent; }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+
+.search input:focus,
+.search input:not(:placeholder-shown) {
+  width: 170px;
+  padding: 0 13px 0 34px;
+  color: var(--text);
+  caret-color: auto;
+  background-position: 12px center;
+}
+
+.search input:focus { box-shadow: 0 0 0 2px var(--link); }
+
+.search input:focus::placeholder,
+.search input:not(:placeholder-shown)::placeholder { color: var(--sub); }
+
+/* 实时筛选面板：挂在搜索框下方。
+ * 盖在页面内容之上，必须比普通玻璃更实 —— 否则底下的文字会透上来和结果叠在一起。
+ * 模糊和饱和照旧，保留材质感。 */
+.live {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  width: min(420px, 86vw);
+  max-height: min(60vh, 460px);
+  overflow-y: auto;
+  padding: 10px 12px 4px;
+  border-radius: var(--radius-card);
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, var(--live-hi), var(--live-lo));
+  backdrop-filter: saturate(200%) blur(40px);
+  -webkit-backdrop-filter: saturate(200%) blur(40px);
+}
+.live[hidden] { display: none; }
+.live .hits { margin: 0; }
+.live .count { margin: 2px 4px 8px; }
+.live .empty { margin: 6px 4px 10px; }
+
+.gear {
+  flex: none;
+  margin-left: 6px;
+  width: var(--bar-hit);
+  height: var(--bar-hit);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sub);
+  border-radius: 50%;
+}
+
+.gear svg { width: 14px; height: 14px; }
+
+/* 编辑按钮：紧挨在齿轮左边，尺寸与齿轮一致。
+   它是「管理」的新入口 —— 页脚精简之后，管理改从这里进。
+   按钮是个表单提交控件，要先把 button 的 UA 样式清干净，
+   才能跟齿轮长得一模一样（否则会变成蓝色胶囊）。 */
+.edit-form { flex: none; display: inline-flex; margin-left: 6px; }
+
+.edit {
+  flex: none;
+  width: var(--bar-hit);
+  height: var(--bar-hit);
+  min-height: var(--bar-hit);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--sub);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.edit svg { width: 14px; height: 14px; }
+
+.edit-form .edit:hover { background: var(--field); }
+
+/* ---------- 图标墙（内容层） ---------- */
+
+.wall {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px var(--pad-x) 56px;
+  padding-left: max(var(--pad-x), env(safe-area-inset-left));
+  padding-right: max(var(--pad-x), env(safe-area-inset-right));
+}
+
+.grid {
+  display: grid;
+  /* 桌面：按可用宽度自动决定列数，列宽固定 */
+  grid-template-columns: repeat(auto-fill, var(--col-w));
+  justify-content: space-between;
+  gap: 24px 8px;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.icon {
+  position: relative;
+  isolation: isolate;
+  /* 图标边长跟着列宽缩：列窄了图标自动变小，而不是被挤成更多列 */
+  width: min(var(--icon-w), 100%);
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-icon);
+  transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.tile:hover .icon { transform: translateY(-2px); }
+.tile:active .icon { transform: scale(0.94); }
+
+/* 文件夹：Liquid Glass 材质。
+   三个特征缺一不可：背景被模糊并提饱和（材质透出背景的颜色）、
+   填充本身极淡（靠模糊后的背景而不是靠白色填充撑起体积）、
+   边缘一道镜面高光（specular edge）勾出轮廓。 */
+.icon.folder {
+  color: var(--text);
+  background: linear-gradient(180deg, var(--folder-hi), var(--folder-lo));
+  box-shadow:
+    inset 0 1px 0 0 var(--ring),
+    inset 0 0 0 1px var(--ring-dim),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 10px 22px -14px var(--shadow);
+  backdrop-filter: saturate(var(--tile-sat)) blur(26px) brightness(var(--tile-bri));
+  -webkit-backdrop-filter: saturate(var(--tile-sat)) blur(26px) brightness(var(--tile-bri));
+}
+
+.icon.folder svg { width: 30px; height: 30px; }
+
+/* 文件夹里的九宫格预览：用书签的首字母色块拼出里面有什么。
+ * 图标位本身是玻璃材质，九宫格缩在里面一圈，缺的位置留空。 */
+.icon.folder .mini {
+  position: absolute;
+  inset: 13%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6%;
+  align-content: start;
+}
+
+/* 一个小格：一个首字母色块。
+   没有这一层的话九宫格会塌成一行，角标也会跟着跑偏。 */
+.icon.folder .mini-cell {
+  position: relative;
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 24%;
+  overflow: hidden;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  text-shadow: none;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--c) 62%, transparent) 0%,
+    color-mix(in srgb, var(--c) 48%, transparent) 48%,
+    color-mix(in srgb, var(--c) 58%, transparent) 100%);
+}
+
+.icon.folder .mini-cell .initial {
+  position: relative;
+  z-index: 0;
+}
+
+/* 书签：玻璃色块。颜色只做染色，体积交给模糊后的背景。
+   注意这里不能加 overflow: hidden —— 管理页的复选框是 top:-9px 挂在图标
+   右上角的，一裁就把它的圆角削掉。 */
+.icon.letter {
+  position: relative;
+  color: #fff;
+  font-size: 26px;
+  font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--c) 62%, transparent) 0%,
+    color-mix(in srgb, var(--c) 48%, transparent) 48%,
+    color-mix(in srgb, var(--c) 58%, transparent) 100%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.14),
+    0 10px 22px -14px var(--shadow);
+  backdrop-filter: saturate(190%) blur(22px);
+  -webkit-backdrop-filter: saturate(190%) blur(22px);
+}
+
+.icon.letter .initial { position: relative; z-index: 0; }
+
+/* 每层末尾的「新增书签」：就是一个普通图标，材质与书签图标完全一致，
+ * 只是内容换成加号、配色用中性的系统灰蓝。 */
+.icon.add {
+  color: #fff;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--c) 62%, transparent) 0%,
+    color-mix(in srgb, var(--c) 48%, transparent) 48%,
+    color-mix(in srgb, var(--c) 58%, transparent) 100%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(0, 0, 0, 0.14),
+    0 10px 22px -14px var(--shadow);
+  backdrop-filter: saturate(190%) blur(22px);
+  -webkit-backdrop-filter: saturate(190%) blur(22px);
+}
+
+.icon.add svg { width: 30px; height: 30px; }
+
+/* 「新增书签」是 <button>，会匹配到全局 button, .btn 的 background / border /
+ * box-shadow / min-height / padding —— 必须逐项重置掉，否则图标外面会多出
+ * 一圈主按钮的投影和内高光。
+ *
+ * 布局属性（flex-direction / align-items / gap）也要自己再写一遍：
+ * <button> 的 UA 默认样式里 display 是 inline-block，切成 flex 之后
+ * flex-direction 仍回到默认的 row，而 .tile 那条规则的 column 只对
+ * <a class="tile"> 生效。结果图标和文字横着排，整个格子比同行矮一截。
+ *
+ * justify-content: flex-start 同样必须写：<button> 的内容默认在按钮盒子里
+ * 垂直居中，而 <a class="tile"> 是顶部对齐。同一行里只要有一个书签的名字
+ * 换成两行，行高就被撑高，「新增书签」的图标会被顶下去 8px ——
+ * 表现为某些层级里加号跟旁边的书签没对齐（根目录、常用），另一些层级
+ * 名字都只有一行、行高没变，看着就齐了（影音）。 */
+.add-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  justify-self: stretch;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: pointer;
+  text-shadow: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.add-tile:active { transform: none; opacity: 1; }
+
+/* 图标边长与同行书签完全一致：直接用列宽的百分比，不走 min(--icon-w, 100%)，
+   避免按钮的收缩行为让 100% 参照到更窄的容器。 */
+.add-tile .icon.add { width: var(--icon-w); }
+
+/* <dialog> 版弹窗：铺满全屏做遮罩，卡片居中 */
+dialog.sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: var(--sheet-dim);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.sheet[open] { display: flex; }
+dialog.sheet:not([open]) { display: none; }
+
+.icon.small { width: 40px; height: 40px; border-radius: 10px; font-size: 17px; flex: none; }
+
+.c0 { --c: #0088ff; }
+.c1 { --c: #30b0c7; }
+.c2 { --c: #ff383c; }
+.c3 { --c: #af52de; }
+.c4 { --c: #ff2d55; }
+.c5 { --c: #ff8d28; }
+.c6 { --c: #34c759; }
+.c7 { --c: #8e8e93; }
+
+.badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  /* 角标要压在九宫格色块上面，不写 z-index 会被单元格背景盖住。 */
+  z-index: 2;
+  min-width: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  color: var(--badge-text);
+  background: var(--badge-bg);
+  border-radius: 999px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  text-shadow: none;
+}
+
+.name {
+  max-width: 86px;
+  font-size: 12px;
+  line-height: 1.34;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+/* ---------- 搜索结果 ---------- */
+
+.count { margin: 4px 2px 12px; font-size: 13px; color: var(--sub); }
+
+.hits { margin: 0; padding: 0; list-style: none; }
+
+.hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 18px;
+  text-shadow: 0 0 1px var(--halo);
+}
+
+.meta { min-width: 0; display: flex; flex-direction: column; }
+.title { font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.url, .path { font-size: 12px; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- 设置页 / 面板页 ---------- */
+
+.page {
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 18px var(--pad-x) 56px;
+  padding-left: max(var(--pad-x), env(safe-area-inset-left));
+  padding-right: max(var(--pad-x), env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.page-title { margin: 4px 4px 0; font-size: 28px; line-height: 1.21; font-weight: 700; letter-spacing: -0.01em; }
+
+.card { padding: 18px 20px; border-radius: var(--radius-card); text-shadow: 0 0 1px var(--halo); }
+
+.card h2 { margin: 0 0 10px; font-size: 20px; line-height: 1.25; font-weight: 600; }
+.card p { margin: 0 0 12px; font-size: 15px; }
+
+.hint { color: var(--sub); font-size: 13px; }
+
+.warn {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border-radius: var(--radius-field);
+}
+
+.flash { margin: 0; padding: 10px 14px; font-size: 15px; border-radius: 16px; }
+
+/* ---------- 登录页 ---------- */
+
+.login-page {
+  min-height: 100%;
+  justify-content: center;
+  padding-top: 8vh;
+}
+
+.login-card {
+  max-width: 380px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 24px;
+  border-radius: var(--radius-card);
+}
+
+.login-title {
+  margin: 0 0 4px;
+  font-size: 28px;
+  line-height: 1.21;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+
+/* 登录页顶部的图标：主 logo 缩小后居中。它本身透明底、自带圆角，不用再设背景。 */
+.login-logo {
+  display: block;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 12px;
+}
+
+.login-card .hint { text-align: center; margin: 0 0 4px; }
+.login-card .warn { margin: 12px 0 0; }
+.login-card .stack { border-top: 0; margin-top: 18px; padding-top: 0; gap: 6px; }
+.login-card .stack input { margin-bottom: 8px; }
+.login-card button[type="submit"] { margin-top: 8px; width: 100%; }
+
+.rows { display: flex; flex-direction: column; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--hit);
+  padding: 10px 2px;
+  color: inherit;
+  text-decoration: none;
+  border-top: 1px solid var(--hairline);
+}
+
+.row:first-child { border-top: none; }
+
+.row-main { flex: 1; display: flex; flex-direction: column; font-size: 17px; }
+.row-main small { font-size: 13px; color: var(--sub); }
+.chev { color: var(--sub); font-size: 18px; }
+
+.compare { width: 100%; margin: 0 0 14px; border-collapse: collapse; font-size: 13px; }
+.compare th, .compare td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--hairline); }
+.compare th { color: var(--sub); font-weight: 500; }
+
+.upload { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 12px; }
+
+/* 「选择文件」：真按钮（<label class="btn ghost">）包住隐藏的 input，
+ * 这样它和「保存导入选项」这类普通按钮走完全同一套规则。
+ * 之前用 ::file-selector-button 伪元素，它匹配不到 button, .btn，
+ * 只能自己维护一份样式，两份迟早漂移 —— 阴影不一致就是这么来的。 */
+.file-btn { position: relative; cursor: pointer; }
+.file-btn input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-name { font-size: 13px; color: var(--sub); }
+
+/* 一组 label + 控件的纵向堆叠。gap 统一走 --gap-tight，
+   「退出登录」这种独立成组的按钮放在自己的 .stack 里，就不会贴住上一个输入框。 */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-tight);
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+.stack label { font-size: 13px; font-weight: 500; }
+.stack .hint { margin: 0 0 4px; }
+
+/* 开关行：文字在左、开关在右，和 iOS「设置」里的行一致。
+   HIG > Toggles：开关是胶囊轨道 + 圆形滑块，开启用系统绿（#34C759），
+   关闭用系统灰的半透明填充 —— 不用复选框那种方形勾选框。 */
+.stack .switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--hit);
+  font-size: 17px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.stack .switch input[type="checkbox"] {
+  flex: none;
+  position: relative;
+  width: 51px;
+  height: 31px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(120, 120, 128, 0.32);
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: background-color 0.22s ease;
+}
+.stack .switch input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 1px 1px rgba(0, 0, 0, 0.16);
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.stack .switch input[type="checkbox"]:checked { background: #34c759; }
+.stack .switch input[type="checkbox"]:checked::after { transform: translateX(20px); }
+.stack .switch input[type="checkbox"]:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.stack input, .stack select, .sheet-card input, .sheet-card select {
+  width: 100%;
+  min-height: var(--hit);
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 17px;
+  color: var(--text);
+  background: var(--field);
+  border: 0;
+  box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  border-radius: var(--radius-field);
+  outline: none;
+  text-shadow: none;
+}
+.stack input:focus, .stack select:focus, .sheet-card input:focus, .sheet-card select:focus { box-shadow: 0 0 0 2px var(--link); }
+
+/* select 默认带浏览器原生外观（macOS 上圆角比 input 大一圈），
+ * 关掉原生外观让它和输入框走同一套圆角，再补一个自己的箭头。 */
+.stack select, .sheet-card select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238E8E93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 12px;
+}
+
+/* ---------- 按钮 ---------- */
+
+/* HIG > Buttons：命中区至少 44×44；自定义按钮必须有按压态；
+ * 一个视图里只留一到两个强调按钮，其余用次要样式。 */
+
+button, .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--hit);
+  padding: 0 20px;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 500;
+  color: #fff;
+  text-decoration: none;
+  background: var(--link);
+  border: 0;
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 14px -8px var(--shadow);
+  cursor: pointer;
+  text-shadow: none;
+  transition: transform 0.1s ease, opacity 0.1s ease;
+}
+
+button:active, .btn:active { transform: scale(0.97); opacity: 0.82; }
+
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+button:disabled:active { transform: none; opacity: 0.4; }
+
+.ghost {
+  color: var(--link);
+  background: var(--field);
+  box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* 破坏性操作：系统红，但不做成强调按钮 */
+.danger { color: #fff; background: var(--danger); }
+
+/* 破坏性入口：文字用系统红，但仍是一整行可点的行，不是醒目的红按钮 */
+.danger-row { color: var(--danger); }
+.danger-row .row-main small { color: var(--danger); opacity: 0.75; }
+.danger-row .chev { color: var(--danger); opacity: 0.75; }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
+
+/* 文件选择：清掉浏览器默认外框，让内层按钮的圆角与阴影成为唯一一层 */
+input[type="file"] {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--sub);
+  background: transparent;
+  border: 0;
+  text-shadow: none;
+}
+
+
+/* ---------- 背景色板 ---------- */
+
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; margin-bottom: 4px; }
+
+.swatch {
+  position: relative;
+  height: 62px;
+  min-height: 62px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  border: 2px solid transparent;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 6px 14px -8px var(--shadow);
+}
+.swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--link); }
+.sw-aurora { background: linear-gradient(140deg, #7ad7ff, #b79bff 55%, #ffc3a8); }
+.sw-dusk { background: linear-gradient(140deg, #ff9e7a, #c56cf0 55%, #5b7bff); }
+.sw-ocean { background: linear-gradient(140deg, #5ee0e0, #4a8dff 55%, #7ef0c0); }
+.sw-forest { background: linear-gradient(140deg, #a6e88f, #f5d67a 55%, #6fd3b6); }
+.sw-mono { background: linear-gradient(140deg, #dfe5ee, #aab4c6); color: #2c3340; text-shadow: none; }
+
+.empty { margin: 40px 0; text-align: center; color: var(--sub); font-size: 15px; }
+
+.foot {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 var(--pad-x) 34px;
+  padding-bottom: calc(34px + env(safe-area-inset-bottom));
+  font-size: 13px;
+  color: var(--sub);
+  text-align: center;
+}
+
+.foot a { color: var(--sub); text-decoration: none; padding: 8px 4px; }
+
+/* 页脚只剩品牌与版本号。品牌名与版本号都不做成链接 ——
+   页脚不再承担导航，导航入口在顶栏。 */
+.foot-brand {
+  display: inline-block;
+  padding: 8px 4px;
+  color: var(--sub);
+  font-weight: 600;
+}
+
+/* 版本号：与链接同高同距，但不可点，视觉上再退一档。 */
+.foot .ver {
+  display: inline-block;
+  padding: 8px 4px;
+  color: var(--sub);
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 书签管理 ---------- */
+
+.manage-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.manage-head .count { flex: 1; margin: 0; }
+
+/* 编辑模式顶部的「取消 / 完成」。
+   按 iOS 的做法是纯文字按钮：「完成」用系统蓝加重，「取消」用次要灰，
+   两者都不做胶囊底，也不用主按钮那套投影。 */
+.manage-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.manage-form { display: inline-flex; }
+
+.manage-head-actions .manage-btn {
+  min-height: var(--hit);
+  padding: 0 6px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sub);
+  background: transparent;
+  box-shadow: none;
+}
+
+.manage-head-actions .manage-btn.done {
+  color: var(--link);
+  font-weight: 600;
+}
+
+.manage-tile {
+  cursor: default;
+  /* 拖拽时不能让浏览器进入原生文字选择：选中行为会抢走指针事件，
+     pointerup / pointercancel 就收不到了，图标会卡在半透明状态。 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.manage-tile .icon { cursor: grab; touch-action: none; }
+.manage-tile.dragging .icon { cursor: grabbing; }
+
+/* 数量角标与右上角复选框位置重叠，管理时隐藏角标 */
+.manage-tile .badge { display: none; }
+
+/* 复选框：画在图标右上角，视觉 24 pt，命中区扩到 44×44 */
+.check {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  background: var(--field);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ring), 0 2px 6px -2px var(--shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: transform 0.1s ease, opacity 0.1s ease;
+}
+
+.check::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+
+.check::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: rotate(-45deg) translate(1px, -1px) scale(0);
+  transition: transform 0.12s ease;
+}
+
+.check:active { transform: scale(0.92); opacity: 0.9; }
+
+.manage-tile.selected .check { background: var(--link); box-shadow: 0 0 0 1.5px #fff, 0 2px 6px -2px var(--shadow); }
+.manage-tile.selected .check::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
+.manage-tile.selected .icon { outline: 3px solid var(--link); outline-offset: 3px; }
+.manage-tile.dragging { opacity: 0.4; }
+/* 落点指示：拖到这一项身上时，在它左边画一道竖线 */
+.manage-tile.drop-before { box-shadow: -3px 0 0 var(--link); }
+
+/* 「刷新所有图标」：对整库生效，不依赖选中项，所以放在工具条外面 */
+.manage-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 2px 0;
+}
+
+.manage-extra .hint { margin: 0; }
+
+/* 工具条：次要样式，避免满屏强调按钮；破坏性操作用系统红文字 */
+.toolbar {
+  position: sticky;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding: 10px 12px;
+  border-radius: var(--radius-bar);
+  text-shadow: 0 0 1px var(--halo);
+}
+
+.toolbar button {
+  padding: 0 16px;
+  font-size: 15px;
+  color: var(--link);
+  background: var(--field);
+  box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.toolbar button.danger { color: var(--danger); background: var(--field); }
+.toolbar button:disabled { color: var(--sub); }
+
+.toolbar-gap { flex: 1; }
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--sheet-dim);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.sheet[hidden] { display: none; }
+
+.sheet-card {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: var(--radius-card);
+  text-shadow: 0 0 1px var(--halo);
+}
+
+.sheet-card h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.sheet-card label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 500; }
+.sheet-card label[hidden] { display: none; }
+.sheet-error { margin: 0; font-size: 13px; color: var(--danger); }
+.sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- 移动端：一行四个图标，比例照 Safari「个人收藏」 ---------- */
+
+/* HIG > Layout：按可用宽度选布局，不按设备型号。
+ * Safari 的个人收藏在 iPhone 上一直是「一行 4 个」，图标随屏幕变宽而变大
+ * （小屏约 64pt，Pro Max 上明显更大），名字用 12pt 居中。
+ * 这里按同一套比例来：列数定死 4，图标取列宽的 72%，不再按固定像素。
+ *
+ * 断点取 920px：手机横屏（iPhone Pro Max 横过来约 932px）也要保持 4 列。
+ * 之前是 700px，手机横过来就落回桌面的 auto-fill，一行挤到 7 个、图标缩得很小。
+ * 桌面端不受影响 —— 920px 以上仍是原来的固定列宽自动排列。 */
+@media (max-width: 920px) {
+  :root {
+    --pad-x: 16px;
+    --icon-w: 72%;
+    --radius-icon: 15px;
+  }
+
+  /* 顶栏左右各缩进一个 --pad-x，让玻璃条的外沿正好对齐下面这一排图标的外沿。
+     之前是 margin: 8px auto 0 —— 宽度铺满整个视口，圆角两端被屏幕边缘切掉。 */
+  .bar {
+    /* 手机上每列宽度随视口变化：列宽 = (100vw - 2×16px - 3×4px) / 4，
+       图标占列宽 72%、居中，两侧内缩就是列宽的 14% ≈ 3.5vw - 1.5px。
+       顶栏左右 padding 都取这个值，两端分别压在首列 / 末列图标的竖线上。 */
+    --logo-inset: calc(3.5vw - 1.5px);
+    top: 8px;
+    margin: 8px max(var(--pad-x), env(safe-area-inset-right)) 0 max(var(--pad-x), env(safe-area-inset-left));
+    padding-left: var(--logo-inset);
+    padding-right: var(--logo-inset);
+  }
+
+  .crumbs { font-size: 14px; }
+
+  /* 搜索框在手机上与桌面端一致：收起是圆形放大镜，聚焦才展开。
+     展开宽度按视口收窄一点，避免顶栏挤掉品牌位。 */
+  .search input:focus,
+  .search input:not(:placeholder-shown) {
+    width: min(130px, 38vw);
+  }
+
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-content: stretch;
+    gap: 22px 4px;
+  }
+
+  .name { max-width: 100%; }
+  .icon.folder svg { width: 28px; height: 28px; }
+  .icon.letter { font-size: 24px; }
+  .icon.add svg { width: 26px; height: 26px; }
+
+  .page { padding-bottom: 48px; }
+  .card { padding: 16px; border-radius: 20px; }
+  .toolbar { gap: 6px; padding: 8px; }
+  .toolbar button { padding: 0 12px; font-size: 14px; }
+}
+
+/* ---------- 辅助功能 ---------- */
+
+/* 减少动态效果：关掉位移与缩放动画 */
+@media (prefers-reduced-motion: reduce) {
+  .icon, .check, .check::after, button, .btn,
+  .search input, .stack .switch input[type="checkbox"],
+  .stack .switch input[type="checkbox"]::after {
+    transition: none;
+  }
+  .tile:hover .icon, .tile:active .icon,
+  button:active, .btn:active, .check:active { transform: none; }
+}
+
+/* 降低透明度：玻璃换成更实的底色 */
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .icon.folder, .check {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  body.on-light .glass, body.on-light .icon.folder { background: rgba(255, 255, 255, 0.92); }
+  body.on-dark .glass, body.on-dark .icon.folder,
+  body.on-mixed .glass, body.on-mixed .icon.folder { background: rgba(40, 40, 46, 0.92); }
+}
+
+/* 增强对比度：加粗描边 */
+@media (prefers-contrast: more) {
+  .glass { box-shadow: 0 0 0 1.5px var(--text); }
+  .search input, .stack input, .stack select, .sheet-card input, .sheet-card select,
+  .ghost, .toolbar button { box-shadow: 0 0 0 1.5px var(--text); }
+}
+test

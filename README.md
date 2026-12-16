@@ -52,12 +52,6 @@ services:
         max-file: "3"
 ```
 
-部署前先用 `docker ps` 确认 `${PORT:-18081}` 没被占用，被占用就换个端口；数据全部落在 `${DATA_DIR:-./data}` 里，备份只需要拷走它：
-
-```bash
-DATA_DIR=/vol1/1000/configs/1bookmark/data PORT=18081 docker compose up -d
-```
-
 ## 页面
 
 | 路径 | 作用 |

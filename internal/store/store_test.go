@@ -269,7 +269,7 @@ func TestMeta(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	if v, err := s.GetMeta(ctx, "schema_version"); err != nil || v != "2" {
+	if v, err := s.GetMeta(ctx, "schema_version"); err != nil || v != "3" {
 		t.Fatalf("schema_version = %q err %v", v, err)
 	}
 	if _, err := s.GetMeta(ctx, "不存在的键"); err == nil {

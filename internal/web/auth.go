@@ -119,6 +119,9 @@ func publicPath(p string) bool {
 		return true
 	case strings.HasPrefix(p, "/background/"):
 		return true
+	case p == "/api/sync":
+		// 扩展同步用 Bearer 令牌自认证，不走网页 session（见 sync.go）。
+		return true
 	}
 	return false
 }

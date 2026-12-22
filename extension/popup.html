@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>1bookmark 同步</title>
+  <style>
+    :root {
+      --bg: #1c1c1e;
+      --card: #2c2c2e;
+      --field: #3a3a3c;
+      --text: #f2f2f7;
+      --sub: #98989f;
+      --accent: #0a84ff;
+      --ok: #30d158;
+      --err: #ff453a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 320px;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    h1 { margin: 0 0 4px; font-size: 16px; }
+    .sub { margin: 0 0 14px; color: var(--sub); font-size: 12px; }
+    label { display: block; margin: 10px 0 4px; color: var(--sub); font-size: 12px; }
+    input[type=text], input[type=password], select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--field);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--text);
+      font: inherit;
+    }
+    input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 4px; }
+    .row label { margin: 0; }
+    #intervalWrap.disabled label { color: #666; }
+    select:disabled { opacity: 0.4; cursor: not-allowed; }
+    .note { margin: 6px 0 0; color: var(--sub); font-size: 11px; line-height: 1.5; }
+    button {
+      width: 100%;
+      margin-top: 14px;
+      padding: 10px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font: 600 13px/1 inherit;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: default; }
+    button.ghost { background: var(--field); margin-top: 8px; }
+    .status { margin-top: 14px; padding: 10px; border-radius: 8px; background: var(--card); font-size: 12px; }
+    .status.ok { border-left: 3px solid var(--ok); }
+    .status.err { border-left: 3px solid var(--err); }
+    .status .t { color: var(--sub); }
+    .saved { color: var(--ok); font-size: 12px; margin-top: 6px; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <h1>1bookmark 同步</h1>
+  <p class="sub">把 Edge 书签单向推送到你的 1bookmark 服务。</p>
+
+  <label for="serverUrl">服务地址</label>
+  <input type="text" id="serverUrl" placeholder="http://192.168.5.3:18081">
+
+  <label for="token">同步令牌</label>
+  <input type="text" id="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在设置页生成的令牌">
+
+  <label for="mode">同步方式</label>
+  <select id="mode">
+    <option value="manual">手动同步</option>
+    <option value="auto">自动同步</option>
+  </select>
+
+  <div id="intervalWrap">
+    <label for="interval">同步时间</label>
+    <select id="interval">
+      <option value="15">每 15 分钟</option>
+      <option value="30">每 30 分钟</option>
+      <option value="60">每 1 小时</option>
+      <option value="180">每 3 小时</option>
+      <option value="720">每 12 小时</option>
+      <option value="1440">每 24 小时</option>
+    </select>
+  </div>
+  <p class="note">本项目只做浏览器到服务端的单向同步，服务端不会把书签写回浏览器。</p>
+
+  <button id="save">保存设置</button>
+  <div class="saved" id="saved"></div>
+
+  <button id="syncNow" class="ghost">立即同步</button>
+
+  <div class="status" id="status">尚未同步。</div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

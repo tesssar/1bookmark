@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "1bookmark 同步",
+  "version": "1.0.0",
+  "description": "把 Edge 书签单向同步到 1bookmark 服务（浏览器是源头）。",
+  "permissions": ["bookmarks", "alarms", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "1bookmark 书签同步",
+    "default_icon": "logo.png"
+  },
+  "icons": {
+    "256": "logo.png"
+  }
+}

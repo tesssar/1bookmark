@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS meta (
 CREATE TABLE IF NOT EXISTS folders (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   uid        TEXT    NOT NULL UNIQUE,
+  source_ref TEXT    NULL,
   parent_id  INTEGER NULL REFERENCES folders(id),
   name       TEXT    NOT NULL,
   sort_order INTEGER NOT NULL,
@@ -19,11 +20,14 @@ CREATE TABLE IF NOT EXISTS folders (
 );
 CREATE INDEX IF NOT EXISTS idx_folders_parent  ON folders(parent_id, sort_order) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_folders_updated ON folders(updated_at);
+-- source_ref 是浏览器书签节点 id，扩展同步时按它对齐；NULL 是历史导入数据。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_folders_source_ref ON folders(source_ref) WHERE source_ref IS NOT NULL;
 
 -- 书签：folder_id NULL = 根层
 CREATE TABLE IF NOT EXISTS links (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   uid        TEXT    NOT NULL UNIQUE,
+  source_ref TEXT    NULL,
   folder_id  INTEGER NULL REFERENCES folders(id),
   title      TEXT    NOT NULL DEFAULT '',
   url        TEXT    NOT NULL,
@@ -34,6 +38,7 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS idx_links_folder  ON links(folder_id, sort_order) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_links_updated ON links(updated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_links_source_ref ON links(source_ref) WHERE source_ref IS NOT NULL;
 
 -- 账户：用户名与密码都存这里。
 -- 早期版本用户名是代码里的常量 admin，现在存进库里，为多用户留出余地。
@@ -64,4 +69,10 @@ CREATE TABLE IF NOT EXISTS edit_snapshots (
   token_hash TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL,
   payload    TEXT    NOT NULL
+);
+
+-- 扩展同步专用令牌。单用户，只留一把：hash 存库、明文只在生成时显示一次。
+CREATE TABLE IF NOT EXISTS sync_tokens (
+  token_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
 );

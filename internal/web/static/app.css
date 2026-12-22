@@ -947,6 +947,19 @@ button:disabled:active { transform: none; opacity: 0.4; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
 
+/* 浏览器同步：令牌明文只读框 + 撤销按钮 */
+.sync-token {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  word-break: break-all;
+}
+.card h3 { margin: 18px 0 8px; font-size: 15px; }
+.danger-text { color: var(--danger); }
+
 /* 文件选择：清掉浏览器默认外框，让内层按钮的圆角与阴影成为唯一一层 */
 input[type="file"] {
   appearance: none;

@@ -37,7 +37,8 @@ const (
 	pendingMaxAge  = 2 * time.Hour
 
 	// 文件名一律由服务端生成，下载与确认时用白名单正则校验，不接受用户传入的路径。
-	backupNameRegex = `^1bookmarks-\d{8}-\d{4}(-\d+)?\.html$`
+	// 下载时同时接受手动导入备份和同步备份两种命名。
+	backupNameRegex = `^1bookmarks-(sync-)?\d{8}-\d{4}(\d{2})?(-\d+)?\.html$`
 	pendingRegex    = `^import-\d{8}-\d{4}(-\d+)?\.html$`
 	bgNameRegex     = `^bg-\d{8}-\d{4}(-\d+)?\.(png|jpg|webp|gif)$`
 
@@ -145,6 +146,11 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("POST /manage/done", s.handleManageDone)
 	s.mux.HandleFunc("POST /manage/cancel", s.handleManageCancel)
 	s.mux.HandleFunc("GET /manage/targets", s.handleManageTargets)
+
+	// 扩展同步（Bearer 令牌认证，见 auth.go 的 publicPath 与 sync.go）
+	s.mux.HandleFunc("/api/sync", s.handleSync)
+	s.mux.HandleFunc("POST /settings/sync-token", s.handleSyncTokenCreate)
+	s.mux.HandleFunc("POST /settings/sync-token/revoke", s.handleSyncTokenRevoke)
 
 	// logo 是 122 KB 的 PNG，改版频率极低，却因为下面那条 no-cache 规则
 	// 每次进子目录都要重新验证一次 —— 用户看到的就是「logo 每次都重新刷」。

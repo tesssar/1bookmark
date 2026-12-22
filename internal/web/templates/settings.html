@@ -119,6 +119,44 @@
   </section>
 
   <section class="card glass">
+    <h2>浏览器同步</h2>
+    <p class="hint">用 Edge 扩展把浏览器书签单向同步到这里（浏览器是源头，服务端每次同步都以浏览器为准）。扩展需要一把专用令牌，和网页登录密码相互独立。</p>
+
+    {{if .SyncTokenPlain}}
+    <p class="warn">下面是新生成的令牌，<strong>只显示这一次</strong>。请立刻复制到扩展里，离开本页就再也看不到了。</p>
+    <input type="text" readonly value="{{.SyncTokenPlain}}" onclick="this.select()" class="sync-token">
+    {{else if .HasSyncToken}}
+    <p class="hint">当前已设置同步令牌。重新生成会让旧令牌立刻失效。</p>
+    {{else}}
+    <p class="hint">还没有同步令牌。生成后把它填进扩展即可开始同步。</p>
+    {{end}}
+
+    <form class="actions" method="post" action="/settings/sync-token">
+      <button type="submit" class="ghost">{{if .HasSyncToken}}重新生成令牌{{else}}生成同步令牌{{end}}</button>
+    </form>
+    {{if .HasSyncToken}}
+    <form class="actions" method="post" action="/settings/sync-token/revoke">
+      <button type="submit" class="ghost danger-text">撤销令牌</button>
+    </form>
+    {{end}}
+
+    <h3>历史备份</h3>
+    <p class="hint">每次同步有变更时会生成一份同步前的备份，最多保留最近 5 份，可下载还原。</p>
+    {{if .SyncBackups}}
+    <div class="rows">
+      {{range .SyncBackups}}
+      <a class="row" href="/backup/{{.Name}}">
+        <span class="row-main">{{.Time}}<small>{{.Size}} · {{.Links}} 条书签</small></span>
+        <span class="chev">&#8595;</span>
+      </a>
+      {{end}}
+    </div>
+    {{else}}
+    <p class="hint">还没有同步备份。</p>
+    {{end}}
+  </section>
+
+  <section class="card glass">
     <h2>恢复出厂设置</h2>
     <p class="hint">清空全部书签、外观设置、导入选项、图标缓存与备份文件，回到刚装好的状态。账户也会恢复成默认的 <strong>admin / password</strong>，当前设备保持登录。</p>
     <div class="rows">

@@ -1,0 +1,168 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tesssar/1bookmark/internal/store"
+)
+
+func syncBody(t *testing.T, roots []*store.SyncNode) []byte {
+	t.Helper()
+	b, err := json.Marshal(syncRequest{Roots: roots})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return b
+}
+
+func postSync(srv *Server, body []byte, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/sync", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSyncRequiresToken(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	body := syncBody(t, []*store.SyncNode{{Ref: "l1", Title: "A", URL: "https://a.example"}})
+
+	rec := postSync(srv, body, "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("无令牌状态 = %d, 期望 401", rec.Code)
+	}
+	// 已设置令牌但传错
+	ctx := context.Background()
+	_, _ = srv.store.CreateSyncToken(ctx)
+	rec = postSync(srv, body, "wrong")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("错误令牌状态 = %d, 期望 401", rec.Code)
+	}
+}
+
+func TestSyncEndpointRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	srv, st, _ := newTestServer(t)
+	token, err := st.CreateSyncToken(ctx)
+	if err != nil {
+		t.Fatalf("建令牌: %v", err)
+	}
+	roots := []*store.SyncNode{
+		{Ref: "f1", Title: "工具", Folder: true, Children: []*store.SyncNode{
+			{Ref: "l1", Title: "GitHub", URL: "https://github.com"},
+		}},
+	}
+
+	rec := postSync(srv, syncBody(t, roots), token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("同步状态 = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatal("缺少 CORS 头")
+	}
+	var resp syncResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析响应: %v", err)
+	}
+	if !resp.OK || resp.Created != 2 {
+		t.Fatalf("响应 = %+v, 期望 OK 且 Created=2", resp)
+	}
+	if resp.Backup == "" {
+		t.Fatal("首次同步有变更，应生成备份")
+	}
+	if _, err := os.Stat(filepath.Join(srv.backupDir, resp.Backup)); err != nil {
+		t.Fatalf("备份文件不存在: %v", err)
+	}
+
+	// 二次同步相同内容：无变更，不应再生成备份。
+	rec = postSync(srv, syncBody(t, roots), token)
+	var resp2 syncResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp2)
+	if resp2.Created != 0 || resp2.Updated != 0 || resp2.Deleted != 0 || resp2.Backup != "" {
+		t.Fatalf("二次同步响应 = %+v, 期望无变更无备份", resp2)
+	}
+}
+
+func TestSyncPreflight(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	req := httptest.NewRequest(http.MethodOptions, "/api/sync", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("预检状态 = %d, 期望 204", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(got, "Authorization") {
+		t.Fatalf("预检未放行 Authorization 头: %q", got)
+	}
+}
+
+func TestSyncBackupRolling(t *testing.T) {
+	ctx := context.Background()
+	srv, st, _ := newTestServer(t)
+	token, _ := st.CreateSyncToken(ctx)
+
+	// 连续 7 次「有变更」的同步，每次改标题，应该滚动留下 5 份备份。
+	for i := 0; i < 7; i++ {
+		roots := []*store.SyncNode{{Ref: "l1", Title: "标题" + string(rune('A'+i)), URL: "https://a.example"}}
+		rec := postSync(srv, syncBody(t, roots), token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("第 %d 次同步状态 = %d", i, rec.Code)
+		}
+	}
+	backups := srv.syncBackups()
+	if len(backups) != 5 {
+		t.Fatalf("备份数 = %d, 期望 5", len(backups))
+	}
+}
+
+func TestSyncBackupLinkCount(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	// 手工写一份含 3 条书签的 Netscape 备份，验证条数解析。
+	name := "1bookmarks-sync-20261222-120000.html"
+	html := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Bookmarks</TITLE><H1>Bookmarks</H1>
+<DL><p>
+<DT><A HREF="https://a.example">A</A>
+<DT><A HREF="https://b.example">B</A>
+<DT><H3>文件夹</H3><DL><p>
+<DT><A HREF="https://c.example">C</A>
+</DL><p>
+</DL><p>`
+	if err := os.MkdirAll(srv.backupDir, 0o750); err != nil {
+		t.Fatalf("建备份目录: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(srv.backupDir, name), []byte(html), 0o640); err != nil {
+		t.Fatalf("写备份: %v", err)
+	}
+	backups := srv.syncBackups()
+	if len(backups) != 1 || backups[0].Links != 3 {
+		t.Fatalf("备份列表 = %+v, 期望 1 份且 3 条书签", backups)
+	}
+}
+
+func TestSyncTokenRevokedByReset(t *testing.T) {
+	ctx := context.Background()
+	_, st, _ := newTestServer(t)
+	token, _ := st.CreateSyncToken(ctx)
+
+	// 恢复出厂设置应撤销令牌。
+	if err := st.ResetAll(ctx); err != nil {
+		t.Fatalf("ResetAll: %v", err)
+	}
+	ok, err := st.VerifySyncToken(ctx, token)
+	if err != nil || ok {
+		t.Fatalf("重置后令牌仍有效 = %v, %v", ok, err)
+	}
+}

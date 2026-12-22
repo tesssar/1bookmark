@@ -61,12 +61,27 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 	// 已有数据库升级：CREATE TABLE IF NOT EXISTS 不会给旧表补列，
-	// 所以 auth.username 要单独加一次。加过就跳过，重复执行无害。
+	// 所以这些列要单独加一次。加过就跳过，重复执行无害。
 	if err := s.ensureColumn(ctx, "auth", "username", `ALTER TABLE auth ADD COLUMN username TEXT NOT NULL DEFAULT 'admin'`); err != nil {
 		return err
 	}
+	// 扩展同步：给旧表补上 source_ref，并建立唯一索引（部分索引，排除 NULL）。
+	if err := s.ensureColumn(ctx, "folders", "source_ref", `ALTER TABLE folders ADD COLUMN source_ref TEXT NULL`); err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "links", "source_ref", `ALTER TABLE links ADD COLUMN source_ref TEXT NULL`); err != nil {
+		return err
+	}
+	for _, stmt := range []string{
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_folders_source_ref ON folders(source_ref) WHERE source_ref IS NOT NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_links_source_ref ON links(source_ref) WHERE source_ref IS NOT NULL`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("建立 source_ref 索引: %w", err)
+		}
+	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO meta(key, value) VALUES('schema_version', '2')
+		`INSERT INTO meta(key, value) VALUES('schema_version', '3')
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
 	if err != nil {
 		return fmt.Errorf("写入 schema_version: %w", err)

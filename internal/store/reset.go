@@ -33,6 +33,8 @@ func (s *Store) ResetAll(ctx context.Context) error {
 		`DELETE FROM meta WHERE key <> 'schema_version'`,
 		// 自增序号也归零，新建节点的 id 从 1 重新开始
 		`DELETE FROM sqlite_sequence WHERE name IN ('folders','links')`,
+		// 同步令牌一并撤销：重置后不应该还能用旧令牌把书签推回来
+		`DELETE FROM sync_tokens`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("清空数据（%s）: %w", stmt, err)

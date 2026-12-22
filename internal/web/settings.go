@@ -165,6 +165,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if t, err := s.store.PasswordUpdatedAt(ctx); err == nil && t > 0 {
 		data.PasswordUpdated = time.UnixMilli(t).Format("2006-01-02 15:04")
 	}
+	// 扩展同步：令牌状态、刚生成的明文（只显示一次）、备份列表。
+	if has, err := s.store.HasSyncToken(ctx); err == nil {
+		data.HasSyncToken = has
+	}
+	// 令牌明文通过 query 传进来，只在本次渲染显示；消息里不保留。
+	data.SyncTokenPlain = r.URL.Query().Get("sync_token")
+	data.SyncBackups = s.syncBackups()
 	s.fillAppearance(ctx, data)
 	data.Message = messageText(r.URL.Query().Get("msg"))
 	s.render(w, http.StatusOK, "settings.html", data)
@@ -220,6 +227,8 @@ func flashText(code string) string {
 		return "角标设置已保存。"
 	case "reset-done":
 		return "已恢复出厂设置，账户回到初始的 admin / password。"
+	case "sync-token-revoked":
+		return "同步令牌已撤销，之前的扩展需要重新配置令牌。"
 	}
 	return ""
 }

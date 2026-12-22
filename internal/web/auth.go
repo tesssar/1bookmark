@@ -127,6 +127,8 @@ func publicPath(p string) bool {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// 页面里可能出现一次性令牌（生成同步令牌时），禁止把完整 URL 放进 Referer。
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !publicPath(r.URL.Path) {
 		token := sessionToken(r)
 		ok, err := s.store.SessionValid(r.Context(), token)

@@ -169,8 +169,11 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if has, err := s.store.HasSyncToken(ctx); err == nil {
 		data.HasSyncToken = has
 	}
-	// 令牌明文通过 query 传进来，只在本次渲染显示；消息里不保留。
-	data.SyncTokenPlain = r.URL.Query().Get("sync_token")
+	// 令牌明文只由「生成令牌」请求通过 context 带进来，只在本次渲染显示；
+	// 不再从 URL query 读取，避免明文落到历史、反代日志或 Referer。
+	if plain, ok := r.Context().Value(syncTokenPlainKey{}).(string); ok {
+		data.SyncTokenPlain = plain
+	}
 	data.SyncBackups = s.syncBackups()
 	s.fillAppearance(ctx, data)
 	data.Message = messageText(r.URL.Query().Get("msg"))
@@ -278,7 +281,7 @@ func (s *Server) handleImportOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	names := splitNames(r.FormValue("skip_names"))
-	value := strings.Join(names, ", ")
+	value := strings.Join(names, ",")
 	if err := s.store.SetMeta(r.Context(), metaSkipNames, value); err != nil {
 		log.Printf("保存导入选项失败: %v", err)
 		s.renderError(w, r, http.StatusInternalServerError, "保存失败", "服务端出了点问题，请稍后重试。")

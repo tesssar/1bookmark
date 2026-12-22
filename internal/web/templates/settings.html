@@ -31,8 +31,8 @@
 
     <form class="stack" method="post" action="/settings/import-options">
       <label for="skip_names">忽略顶层文件夹</label>
-      <input type="text" id="skip_names" name="skip_names" value="{{.SkipNames}}" placeholder="收藏夹栏, 个人收藏">
-      <p class="hint">从浏览器导出的书签通常会带有顶层文件夹，比如 Edge 导出的顶层文件夹叫“收藏夹栏”，Safari 的叫“个人收藏”。1bookmark 在导入时，可以选择将顶层文件夹拆掉，导出时再把它复原。</p>
+      <input type="text" id="skip_names" name="skip_names" value="{{.SkipNames}}" placeholder="收藏夹栏,个人收藏">
+      <p class="hint">从浏览器导出的书签通常会带有顶层文件夹，比如 Edge 导出的顶层文件夹叫“收藏夹栏”，Safari 的叫“个人收藏”。1bookmark 在导入时，可以选择将顶层文件夹拆掉，导出时再把它复原。多个名字用英文逗号分隔。</p>
       <button type="submit" class="ghost">保存导入选项</button>
     </form>
   </section>
@@ -120,7 +120,7 @@
 
   <section class="card glass">
     <h2>浏览器同步</h2>
-    <p class="hint">用 Edge 扩展把浏览器书签单向同步到这里（浏览器是源头，服务端每次同步都以浏览器为准）。扩展需要一把专用令牌，和网页登录密码相互独立。</p>
+    <p class="hint">用 Chrome 内核扩展把浏览器书签单向同步到这里（浏览器是源头，服务端每次同步都以浏览器为准）。扩展需要一把专用令牌，和网页登录密码相互独立。</p>
 
     {{if .SyncTokenPlain}}
     <p class="warn">下面是新生成的令牌，<strong>只显示这一次</strong>。请立刻复制到扩展里，离开本页就再也看不到了。</p>
@@ -168,4 +168,24 @@
   </section>
 </main>
 <script src="/static/file.js" defer></script>
+<script>
+(function () {
+  // 令牌生成/撤销是整页 POST，浏览器默认会把滚动位置重置到顶部。
+  // 提交前记下位置，页面加载后恢复，视口就留在原处。
+  var key = "1bookmark.settings.scrollY";
+  var saved = sessionStorage.getItem(key);
+  if (saved !== null) {
+    window.scrollTo(0, Number(saved) || 0);
+    sessionStorage.removeItem(key);
+  }
+  var forms = document.querySelectorAll(
+    'form[action="/settings/sync-token"], form[action="/settings/sync-token/revoke"]'
+  );
+  for (var i = 0; i < forms.length; i++) {
+    forms[i].addEventListener("submit", function () {
+      sessionStorage.setItem(key, String(window.scrollY));
+    });
+  }
+})();
+</script>
 {{template "foot" .}}

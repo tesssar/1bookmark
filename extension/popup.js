@@ -3,13 +3,18 @@
 const $ = (id) => document.getElementById(id);
 
 async function load() {
-  const cfg = await chrome.storage.local.get({
-    serverUrl: "",
-    token: "",
-    interval: 60,
-    mode: null,
-    autoSync: true, // 旧配置兼容字段
-  });
+  const [stored, { draft }] = await Promise.all([
+    chrome.storage.local.get({
+      serverUrl: "",
+      token: "",
+      interval: 60,
+      mode: null,
+      autoSync: true, // 旧配置兼容字段
+    }),
+    chrome.storage.local.get("draft"),
+  ]);
+  // 草稿优先：popup 点外部就会关闭，未点保存的输入靠草稿恢复，避免下次打开被已存配置覆盖。
+  const cfg = Object.assign({}, stored, draft || {});
   // 旧配置只有 autoSync：true→自动、false→手动，平滑迁移到 mode。
   const mode = cfg.mode || (cfg.autoSync ? "auto" : "manual");
   $("serverUrl").value = cfg.serverUrl;
@@ -17,7 +22,29 @@ async function load() {
   $("interval").value = String(cfg.interval);
   $("mode").value = mode;
   applyMode();
+  applyHttpWarning(cfg.serverUrl);
   await renderStatus();
+}
+
+// 本机/内网地址用 http 没问题；公网 http 会明文传输同步令牌，给个醒目提示。
+function isPrivateHost(host) {
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".local")) return true;
+  const m = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
+function applyHttpWarning(serverUrl) {
+  let warn = false;
+  try {
+    const u = new URL(serverUrl);
+    warn = u.protocol === "http:" && !isPrivateHost(u.hostname);
+  } catch {
+    // 地址还没填完整，不提示。
+  }
+  $("httpWarn").hidden = !warn;
 }
 
 // 同步方式联动：只有「自动」时同步时间可选，否则置灰禁用。
@@ -46,12 +73,30 @@ async function renderStatus() {
     el.className = "status err";
     el.innerHTML = `<div class="t">${when} 同步失败</div>${escapeHtml(s.error || "")}`;
   }
+  if (s.tokenExpired) clearExpiredTokenField();
+}
+
+// 后台报令牌失效时，界面上的旧令牌也要抹掉，否则下次「保存设置」又把它写回去。
+function clearExpiredTokenField() {
+  $("token").value = "";
 }
 
 function escapeHtml(s) {
   const d = document.createElement("div");
   d.textContent = s;
   return d.innerHTML;
+}
+
+// 草稿：输入即写 storage，popup 被关掉重开后还能恢复未保存的内容。
+const draftFields = ["serverUrl", "token", "interval", "mode"];
+function saveDraft() {
+  const draft = {};
+  for (const id of draftFields) draft[id] = $(id).value;
+  chrome.storage.local.set({ draft });
+}
+for (const id of draftFields) {
+  $(id).addEventListener("input", saveDraft);
+  $(id).addEventListener("change", saveDraft);
 }
 
 async function save() {
@@ -64,11 +109,40 @@ async function save() {
     // 后台仍按 autoSync 决定是否挂 alarm，与 mode 保持同步。
     autoSync: mode === "auto",
   };
+
+  // 只申请当前服务地址的访问权限，不再一上来就要 <all_urls>。
+  // 用户已授权时浏览器直接返回 true，不会重复弹窗。
+  if (cfg.serverUrl) {
+    let origin;
+    try {
+      origin = new URL(cfg.serverUrl).origin;
+    } catch {
+      $("saved").textContent = "服务地址格式不对";
+      return false;
+    }
+    const granted = await chrome.permissions.request({ origins: [origin + "/*"] });
+    if (!granted) {
+      $("saved").textContent = "需要允许访问该服务地址";
+      return false;
+    }
+  }
+
   await chrome.storage.local.set(cfg);
+  // 已正式保存，草稿使命完成；下次打开直接读正式配置。
+  await chrome.storage.local.remove("draft");
+  // 新令牌已填入：清掉旧的失效标记，免得下次打开弹窗又把输入框清空。
+  if (cfg.token) {
+    const { lastSync } = await chrome.storage.local.get("lastSync");
+    if (lastSync && lastSync.tokenExpired) {
+      await chrome.storage.local.set({ lastSync: Object.assign({}, lastSync, { tokenExpired: false }) });
+    }
+  }
   // 后台 service worker 冷启动时 listener 可能还没注册，这条消息失败不应阻断保存。
   await chrome.runtime.sendMessage({ type: "config-changed" }).catch(() => {});
+  applyHttpWarning(cfg.serverUrl);
   $("saved").textContent = "已保存";
   setTimeout(() => ($("saved").textContent = ""), 1500);
+  return true;
 }
 
 async function syncNow() {
@@ -76,8 +150,8 @@ async function syncNow() {
   btn.disabled = true;
   btn.textContent = "同步中…";
   try {
-    // 先保存当前输入，避免用户改了没点保存就同步；保存内部的后台消息失败已容错。
-    await save();
+    // 先保存当前输入，避免用户改了没点保存就同步；权限被拒时不继续。
+    if (!(await save())) return;
     const res = await chrome.runtime.sendMessage({ type: "sync-now" });
     // 不再只读 storage：直接用后台返回的 result 渲染，避免消息送达但状态没落盘的假象。
     if (res) {
@@ -111,6 +185,7 @@ function renderSyncResult(s) {
     el.className = "status err";
     el.innerHTML = `<div class="t">${when} 同步失败</div>${escapeHtml(s.error || "")}`;
   }
+  if (s.tokenExpired) clearExpiredTokenField();
 }
 
 $("mode").addEventListener("change", applyMode);

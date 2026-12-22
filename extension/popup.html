@@ -41,6 +41,8 @@
     #intervalWrap.disabled label { color: #666; }
     select:disabled { opacity: 0.4; cursor: not-allowed; }
     .note { margin: 6px 0 0; color: var(--sub); font-size: 11px; line-height: 1.5; }
+    .warn { margin: 6px 0 0; color: var(--err); font-size: 11px; line-height: 1.5; }
+    [hidden] { display: none !important; }
     button {
       width: 100%;
       margin-top: 14px;
@@ -63,10 +65,11 @@
 </head>
 <body>
   <h1>1bookmark 同步</h1>
-  <p class="sub">把 Edge 书签单向推送到你的 1bookmark 服务。</p>
+  <p class="sub">把 Chrome 内核浏览器的书签单向推送到你的 1bookmark 服务。</p>
 
   <label for="serverUrl">服务地址</label>
-  <input type="text" id="serverUrl" placeholder="http://192.168.5.3:18081">
+  <input type="text" id="serverUrl" placeholder="http://192.168.1.1:18081">
+  <p id="httpWarn" class="warn" hidden>公网 HTTP 会明文传输同步令牌，建议改用 HTTPS。</p>
 
   <label for="token">同步令牌</label>
   <input type="text" id="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在设置页生成的令牌">

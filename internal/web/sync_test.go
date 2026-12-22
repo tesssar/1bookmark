@@ -26,6 +26,7 @@ func syncBody(t *testing.T, roots []*store.SyncNode) []byte {
 func postSync(srv *Server, body []byte, token string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/sync", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "chrome-extension://test-extension-id")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -68,8 +69,11 @@ func TestSyncEndpointRoundTrip(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("同步状态 = %d, body=%s", rec.Code, rec.Body.String())
 	}
-	if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
-		t.Fatal("缺少 CORS 头")
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "chrome-extension://test-extension-id" {
+		t.Fatalf("CORS 来源 = %q, 期望回显扩展 origin", got)
+	}
+	if got := rec.Header().Get("Vary"); !strings.Contains(got, "Origin") {
+		t.Fatalf("Vary 头 = %q, 期望包含 Origin", got)
 	}
 	var resp syncResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
@@ -91,6 +95,37 @@ func TestSyncEndpointRoundTrip(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp2)
 	if resp2.Created != 0 || resp2.Updated != 0 || resp2.Deleted != 0 || resp2.Backup != "" {
 		t.Fatalf("二次同步响应 = %+v, 期望无变更无备份", resp2)
+	}
+}
+
+func TestSyncTokenNotInURL(t *testing.T) {
+	srv, _, token := newTestServer(t)
+	req := httptest.NewRequest(http.MethodPost, "/settings/sync-token", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("状态 = %d, 期望 200 直接渲染", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Fatalf("不应重定向，实际 Location = %q", loc)
+	}
+	if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
+		t.Fatalf("Referrer-Policy = %q", got)
+	}
+	if !strings.Contains(rec.Body.String(), `class="sync-token"`) {
+		t.Fatal("响应里没有令牌显示框")
+	}
+}
+
+func TestSyncCORSRejectsWebOrigin(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	req := httptest.NewRequest(http.MethodOptions, "/api/sync", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("普通网页 origin 不应拿到 CORS 头，实际 %q", got)
 	}
 }
 

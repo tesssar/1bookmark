@@ -32,6 +32,10 @@ const (
 
 var syncBackupRe = regexp.MustCompile(syncBackupRegex)
 
+// syncTokenPlainKey 在「生成令牌」POST 与设置页渲染之间一次性传递明文令牌。
+// 只在当前请求的 context 里存活：不进 URL、浏览器历史、反代日志或 Referer。
+type syncTokenPlainKey struct{}
+
 // backupView 是设置页里一条可下载的备份。
 type backupView struct {
 	Name  string
@@ -56,9 +60,9 @@ type syncResponse struct {
 
 // handleSync 处理扩展推送的书签树。
 // 认证走 Bearer 同步令牌（不是网页 session），所以这个路径在 publicPath 里放行，
-// 由本函数自己校验。CORS 放行所有来源——真正的门槛是令牌，扩展跨域取数不需要 cookie。
+// 由本函数自己校验。CORS 只回显浏览器扩展的 origin，避免任意网页带着偷来的令牌调用。
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
-	setSyncCORS(w)
+	setSyncCORS(w, r)
 
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
@@ -132,12 +136,31 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func setSyncCORS(w http.ResponseWriter) {
+// setSyncCORS 只回显浏览器扩展的 origin（chrome-extension:// / moz-extension://）。
+// 扩展跨域 fetch 不需要 cookie，所以无需 Allow-Credentials；非扩展来源不给 CORS 头，
+// 浏览器会拦截响应，即使令牌泄露也难以从普通网页发起同步。
+func setSyncCORS(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	h.Set("Access-Control-Allow-Origin", "*")
+	origin := r.Header.Get("Origin")
+	if origin != "" && extensionOrigin(origin) {
+		h.Set("Access-Control-Allow-Origin", origin)
+		h.Add("Vary", "Origin")
+	}
 	h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 	h.Set("Access-Control-Max-Age", "600")
+}
+
+func extensionOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	switch u.Scheme {
+	case "chrome-extension", "moz-extension", "ms-browser-extension":
+		return true
+	}
+	return false
 }
 
 func writeSyncError(w http.ResponseWriter, status int, msg string) {
@@ -248,8 +271,11 @@ func (s *Server) handleSyncTokenCreate(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError, "生成失败", "服务端出了点问题，请稍后重试。")
 		return
 	}
-	// 明文只显示一次：通过 query 带给设置页，页面渲染后不再留存。
-	http.Redirect(w, r, "/settings?sync_token="+url.QueryEscape(plain), http.StatusSeeOther)
+	// 明文只显示一次：放在本次请求的 context 里直接渲染设置页，
+	// 不写进重定向 URL，避免进浏览器历史、反代日志、Referer 或分享链接。
+	r = r.WithContext(context.WithValue(r.Context(), syncTokenPlainKey{}, plain))
+	w.Header().Set("Cache-Control", "no-store")
+	s.handleSettings(w, r)
 }
 
 func (s *Server) handleSyncTokenRevoke(w http.ResponseWriter, r *http.Request) {

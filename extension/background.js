@@ -59,6 +59,18 @@ async function collectRoots() {
 
 // ---------- 同步执行 ----------
 
+// 令牌被服务端撤销或重置后，本地那份副本（正式配置 + 草稿）都失效了。
+// 不清掉的话弹窗重开还会把旧令牌填回去，看起来像"没清空"。
+async function clearExpiredToken() {
+  const { draft } = await chrome.storage.local.get("draft");
+  await chrome.storage.local.remove("token");
+  if (draft && typeof draft === "object" && "token" in draft) {
+    const next = Object.assign({}, draft);
+    delete next.token;
+    await chrome.storage.local.set({ draft: next });
+  }
+}
+
 let syncing = false;
 
 async function runSync(reason) {
@@ -91,6 +103,19 @@ async function runSync(reason) {
       body: JSON.stringify({ roots }),
     });
     if (!resp.ok) {
+      if (resp.status === 401) {
+        // 令牌已失效（服务端撤销或恢复出厂设置）。清掉本地副本，并把提示写进状态。
+        await clearExpiredToken();
+        status = {
+          ok: false,
+          at: startedAt,
+          error: "同步令牌已失效（服务端已撤销或重置），请在设置页重新生成并填入新令牌",
+          tokenExpired: true,
+          reason: reason || "manual",
+        };
+        await chrome.storage.local.set({ [STATUS_KEY]: status });
+        return status;
+      }
       const text = await resp.text().catch(() => "");
       throw new Error("HTTP " + resp.status + (text ? " " + text.slice(0, 120) : ""));
     }

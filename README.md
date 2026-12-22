@@ -1,5 +1,9 @@
 # 1bookmark
 
+<p align="center">
+  <img src="assets/logo-with-text.jpg" alt="1bookmark" width="480">
+</p>
+
 Just one bookmark. No more merging and no more messing up.
 
 自托管的轻量书签服务：不同平台、不同设备、不同浏览器打开同一个网址，看到的就是同一份书签。
@@ -14,6 +18,28 @@ Just one bookmark. No more merging and no more messing up.
 - **界面外观**：液态玻璃风格材质，文字明暗按背景自动判断，深浅背景都看得清
 - **单文件二进制**：Go + SQLite，无外部依赖，镜像只含程序，数据全在挂载卷里
 - **备份**：拷走数据目录即可；覆盖导入前还会自动生成一份 Netscape HTML 备份
+
+## 界面预览
+
+**主界面 · 图标墙**
+
+![主界面](assets/screenshot-home.png)
+
+**文件夹内页**
+
+![文件夹内页](assets/screenshot-folder.png)
+
+**管理/编辑界面**
+
+![管理界面](assets/screenshot-edit.png)
+
+**设置页**
+
+![设置页](assets/screenshot-settings.png)
+
+**手机端适配**
+
+![手机端](assets/screenshot-mobile.jpg)
 
 ## 快速开始
 

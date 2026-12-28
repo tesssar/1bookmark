@@ -960,6 +960,18 @@ button:disabled:active { transform: none; opacity: 0.4; }
 .card h3 { margin: 18px 0 8px; font-size: 15px; }
 .danger-text { color: var(--danger); }
 
+/* 历史备份：左右两栏（服务器备份 / 客户端备份），窄屏回退成上下 */
+.backup-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.backup-col h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.backup-col .row { min-height: 0; padding: 8px 0; }
+.backup-col .row-main { font-size: 14px; min-width: 0; }
+.backup-col .row-main small { font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+@media (max-width: 680px) { .backup-cols { grid-template-columns: 1fr; gap: 14px; } }
+
+/* 账户：分隔栏上提到「保存账户设置」前，保存与退出登录归为一组 */
+.divider { height: 1px; background: var(--hairline); margin: 8px 0 2px; }
+.stack.flush { border-top: 0; margin-top: 6px; padding-top: 0; }
+
 /* 文件选择：清掉浏览器默认外框，让内层按钮的圆角与阴影成为唯一一层 */
 input[type="file"] {
   appearance: none;

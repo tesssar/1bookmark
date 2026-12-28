@@ -8,20 +8,25 @@ async function load() {
       serverUrl: "",
       token: "",
       interval: 60,
-      mode: null,
+      direction: "c2s",
+      deviceName: "",
       autoSync: true, // 旧配置兼容字段
     }),
     chrome.storage.local.get("draft"),
   ]);
+  // 旧配置只有「同步方式」auto/manual：迁移为 direction=c2s + interval（0 = 手动）。
+  if (!stored.scheduleV2) {
+    if (stored.mode === "manual" || stored.autoSync === false) stored.interval = 0;
+    else if (!(stored.interval > 0)) stored.interval = 60;
+    await chrome.storage.local.set({ interval: stored.interval, scheduleV2: true });
+  }
   // 草稿优先：popup 点外部就会关闭，未点保存的输入靠草稿恢复，避免下次打开被已存配置覆盖。
   const cfg = Object.assign({}, stored, draft || {});
-  // 旧配置只有 autoSync：true→自动、false→手动，平滑迁移到 mode。
-  const mode = cfg.mode || (cfg.autoSync ? "auto" : "manual");
   $("serverUrl").value = cfg.serverUrl;
   $("token").value = cfg.token;
-  $("interval").value = String(cfg.interval);
-  $("mode").value = mode;
-  applyMode();
+  $("direction").value = cfg.direction === "s2c" ? "s2c" : "c2s";
+  $("interval").value = String(Number(cfg.interval) || 0);
+  $("deviceName").value = cfg.deviceName || "";
   applyHttpWarning(cfg.serverUrl);
   await renderStatus();
 }
@@ -47,33 +52,15 @@ function applyHttpWarning(serverUrl) {
   $("httpWarn").hidden = !warn;
 }
 
-// 同步方式联动：只有「自动」时同步时间可选，否则置灰禁用。
-function applyMode() {
-  const auto = $("mode").value === "auto";
-  $("interval").disabled = !auto;
-  $("intervalWrap").classList.toggle("disabled", !auto);
-}
-
 async function renderStatus() {
   const data = await chrome.storage.local.get("lastSync");
-  const s = data.lastSync;
   const el = $("status");
-  if (!s) {
+  if (!data.lastSync) {
     el.className = "status";
     el.textContent = "尚未同步。";
     return;
   }
-  const when = new Date(s.at).toLocaleString("zh-CN", { hour12: false });
-  if (s.ok) {
-    el.className = "status ok";
-    el.innerHTML = `<div class="t">${when} · ${s.reason === "alarm" ? "定时" : "手动"}同步</div>` +
-      `新增 ${s.created} · 更新 ${s.updated} · 删除 ${s.deleted}` +
-      (s.backup ? `<div class="t">已生成备份 ${s.backup}</div>` : "<div class=\"t\">无变更，未生成备份</div>");
-  } else {
-    el.className = "status err";
-    el.innerHTML = `<div class="t">${when} 同步失败</div>${escapeHtml(s.error || "")}`;
-  }
-  if (s.tokenExpired) clearExpiredTokenField();
+  renderSyncResult(data.lastSync);
 }
 
 // 后台报令牌失效时，界面上的旧令牌也要抹掉，否则下次「保存设置」又把它写回去。
@@ -87,8 +74,21 @@ function escapeHtml(s) {
   return d.innerHTML;
 }
 
+function formatStatus(s) {
+  const when = new Date(s.at || Date.now()).toLocaleString("zh-CN", { hour12: false });
+  const dir = s.direction === "s2c" ? "服务器到客户端" : "客户端到服务器";
+  const trigger = s.reason === "alarm" ? "定时" : "手动";
+  const head = `<div class="t">${when} · ${dir} · ${trigger}同步</div>`;
+  if (s.direction === "s2c") {
+    return head + `新增 ${s.created || 0} · 更新 ${s.updated || 0} · 删除 ${s.deleted || 0}` +
+      (s.backup ? `<div class="t">已上传客户端备份 ${escapeHtml(s.backup)}</div>` : "<div class=\"t\">未生成备份</div>");
+  }
+  return head + `新增 ${s.created || 0} · 更新 ${s.updated || 0} · 删除 ${s.deleted || 0}` +
+    (s.backup ? `<div class="t">已生成服务器备份 ${escapeHtml(s.backup)}</div>` : "<div class=\"t\">无变更，未生成备份</div>");
+}
+
 // 草稿：输入即写 storage，popup 被关掉重开后还能恢复未保存的内容。
-const draftFields = ["serverUrl", "token", "interval", "mode"];
+const draftFields = ["serverUrl", "token", "direction", "interval", "deviceName"];
 function saveDraft() {
   const draft = {};
   for (const id of draftFields) draft[id] = $(id).value;
@@ -100,14 +100,17 @@ for (const id of draftFields) {
 }
 
 async function save() {
-  const mode = $("mode").value;
+  const interval = Number($("interval").value) || 0;
+  const deviceName = $("deviceName").value.trim()
+    .replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 16);
   const cfg = {
     serverUrl: $("serverUrl").value.trim().replace(/\/+$/, ""),
     token: $("token").value.trim(),
-    interval: Number($("interval").value),
-    mode: mode,
-    // 后台仍按 autoSync 决定是否挂 alarm，与 mode 保持同步。
-    autoSync: mode === "auto",
+    direction: $("direction").value === "s2c" ? "s2c" : "c2s",
+    interval,
+    deviceName,
+    // 旧字段留着兼容更早的后台代码。
+    autoSync: interval > 0,
   };
 
   // 只申请当前服务地址的访问权限，不再一上来就要 <all_urls>。
@@ -172,23 +175,20 @@ async function syncNow() {
 // 直接渲染一次同步结果（与 renderStatus 同源，但不依赖 storage 读取时机）。
 function renderSyncResult(s) {
   const el = $("status");
-  const when = new Date(s.at || Date.now()).toLocaleString("zh-CN", { hour12: false });
   if (s.ok) {
     el.className = "status ok";
-    el.innerHTML = `<div class="t">${when} · ${s.reason === "alarm" ? "定时" : "手动"}同步</div>` +
-      `新增 ${s.created} · 更新 ${s.updated} · 删除 ${s.deleted}` +
-      (s.backup ? `<div class="t">已生成备份 ${s.backup}</div>` : "<div class=\"t\">无变更，未生成备份</div>");
+    el.innerHTML = formatStatus(s);
   } else if (s.skipped === "busy") {
     el.className = "status";
     el.textContent = "上一次同步还在进行中，请稍候。";
   } else {
+    const when = new Date(s.at || Date.now()).toLocaleString("zh-CN", { hour12: false });
     el.className = "status err";
     el.innerHTML = `<div class="t">${when} 同步失败</div>${escapeHtml(s.error || "")}`;
   }
   if (s.tokenExpired) clearExpiredTokenField();
 }
 
-$("mode").addEventListener("change", applyMode);
 $("save").addEventListener("click", save);
 $("syncNow").addEventListener("click", syncNow);
 load();

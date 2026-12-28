@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "1bookmark 同步（Firefox）",
   "version": "1.0.0",
-  "description": "把 Firefox 书签单向同步到 1bookmark 服务（浏览器是源头）。",
+  "description": "在 Firefox 与 1bookmark 服务之间按方向同步书签。",
   "permissions": ["bookmarks", "alarms", "storage"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {

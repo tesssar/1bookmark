@@ -98,7 +98,8 @@ type pageData struct {
 	// 扩展同步
 	HasSyncToken   bool
 	SyncTokenPlain string // 刚生成时显示一次的令牌明文
-	SyncBackups    []backupView
+	ServerBackups  []backupView
+	ClientBackups  []backupView
 
 	// 恢复出厂设置确认页
 	BackupCount int

@@ -36,10 +36,6 @@
       font: inherit;
     }
     input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-    .row { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 4px; }
-    .row label { margin: 0; }
-    #intervalWrap.disabled label { color: #666; }
-    select:disabled { opacity: 0.4; cursor: not-allowed; }
     .note { margin: 6px 0 0; color: var(--sub); font-size: 11px; line-height: 1.5; }
     .warn { margin: 6px 0 0; color: var(--err); font-size: 11px; line-height: 1.5; }
     [hidden] { display: none !important; }
@@ -65,7 +61,7 @@
 </head>
 <body>
   <h1>1bookmark 同步</h1>
-  <p class="sub">把 Chrome 内核浏览器的书签单向推送到你的 1bookmark 服务。</p>
+  <p class="sub">在 Chrome 内核浏览器与 1bookmark 服务之间按方向同步书签。</p>
 
   <label for="serverUrl">服务地址</label>
   <input type="text" id="serverUrl" placeholder="http://192.168.1.1:18081">
@@ -74,24 +70,28 @@
   <label for="token">同步令牌</label>
   <input type="text" id="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在设置页生成的令牌">
 
-  <label for="mode">同步方式</label>
-  <select id="mode">
-    <option value="manual">手动同步</option>
-    <option value="auto">自动同步</option>
+  <label for="direction">同步方向</label>
+  <select id="direction">
+    <option value="c2s">客户端到服务器</option>
+    <option value="s2c">服务器到客户端</option>
   </select>
 
-  <div id="intervalWrap">
-    <label for="interval">同步时间</label>
-    <select id="interval">
-      <option value="15">每 15 分钟</option>
-      <option value="30">每 30 分钟</option>
-      <option value="60">每 1 小时</option>
-      <option value="180">每 3 小时</option>
-      <option value="720">每 12 小时</option>
-      <option value="1440">每 24 小时</option>
-    </select>
-  </div>
-  <p class="note">本项目只做浏览器到服务端的单向同步，服务端不会把书签写回浏览器。</p>
+  <label for="interval">同步时间</label>
+  <select id="interval">
+    <option value="0">手动</option>
+    <option value="15">每 15 分钟</option>
+    <option value="30">每 30 分钟</option>
+    <option value="60">每 1 小时</option>
+    <option value="180">每 3 小时</option>
+    <option value="720">每 12 小时</option>
+    <option value="1440">每 24 小时</option>
+  </select>
+
+  <label for="deviceName">客户端名称</label>
+  <input type="text" id="deviceName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="留空自动识别，如 Edge-Mac">
+  <p class="note">用于在历史备份里区分客户端，限 16 个字母、数字、下划线或短横线。</p>
+
+  <p class="note">「服务器到客户端」会按服务端书签差量更新浏览器（以服务端为准），写回前会自动上传一份客户端备份供还原。</p>
 
   <button id="save">保存设置</button>
   <div class="saved" id="saved"></div>

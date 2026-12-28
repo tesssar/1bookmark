@@ -37,8 +37,8 @@ const (
 	pendingMaxAge  = 2 * time.Hour
 
 	// 文件名一律由服务端生成，下载与确认时用白名单正则校验，不接受用户传入的路径。
-	// 下载时同时接受手动导入备份和同步备份两种命名。
-	backupNameRegex = `^1bookmarks-(sync-)?\d{8}-\d{4}(\d{2})?(-\d+)?\.html$`
+	// 下载时同时接受手动导入备份、旧版同步备份和带方向/设备标识的新版同步备份。
+	backupNameRegex = `^(1bookmarks-(sync-)?\d{8}-\d{4}(\d{2})?(-\d+)?|1bmsync-(srv|cli)-[A-Za-z0-9_-]{1,16}-\d{8}-\d{6}(-\d+)?)\.html$`
 	pendingRegex    = `^import-\d{8}-\d{4}(-\d+)?\.html$`
 	bgNameRegex     = `^bg-\d{8}-\d{4}(-\d+)?\.(png|jpg|webp|gif)$`
 
@@ -149,6 +149,7 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 
 	// 扩展同步（Bearer 令牌认证，见 auth.go 的 publicPath 与 sync.go）
 	s.mux.HandleFunc("/api/sync", s.handleSync)
+	s.mux.HandleFunc("/api/sync/client-backup", s.handleClientBackup)
 	s.mux.HandleFunc("POST /settings/sync-token", s.handleSyncTokenCreate)
 	s.mux.HandleFunc("POST /settings/sync-token/revoke", s.handleSyncTokenRevoke)
 

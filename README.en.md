@@ -135,7 +135,10 @@ Public paths are only `/login`, `/static/`, `/background/` and `/api/sync` (the 
 
 ## Browser Sync (Browser Extensions)
 
-Two optional extensions share the same design and behavior, pushing browser bookmarks **one way** to the service — the browser is the source of truth, and deletions on the browser become soft-delete tombstones on the server. Nothing is written back to the browser.
+Two optional extensions share the same design and behavior, with a selectable **sync direction**:
+
+- **Client → Server (C→S)**: push browser bookmarks to the service, aligned by browser bookmark node ID while keeping server `uid` values stable.
+- **Server → Client (S→C)**: pull the server tree (including `source_ref`), upload an HTML backup of the current browser bookmarks first, then align the browser tree by node ID: update existing nodes, create missing ones, and delete nodes absent from the server — the server wins, fixed browser roots are untouched, and root-level items go under Bookmarks Bar / Bookmarks Menu.
 
 - Chromium-based browsers: `extension-chrome/` (Manifest V3)
 - Firefox 128+: `extension-firefox/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)
@@ -145,14 +148,15 @@ Two optional extensions share the same design and behavior, pushing browser book
    - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome/` directory.
    - **Firefox**: open `about:debugging#/runtime/this-firefox`, click `「临时加载附加组件」`, and select `extension-firefox/manifest.json` (temporary load does not survive a Firefox restart; signing is required for distribution).
    The extension icon uses the project logo.
-3. Click the extension icon, enter the service URL (e.g. `http://192.168.1.1:18081`, no trailing `/`) and the token, then choose a **sync mode**:
-   - `「手动」`: push only when you click `「立即同步」` (`「同步时间」` is disabled).
-   - `「自动」`: pick an interval under `「同步时间」` (15 minutes to 24 hours) for scheduled pushes.
-4. Click `「保存设置」`. Manual mode pushes once on `「立即同步」`; automatic mode pushes on schedule and can also be triggered manually at any time.
+3. Click the extension icon, enter the service URL (e.g. `http://192.168.1.1:18081`, no trailing `/`) and the token, then choose:
+   - **Sync direction**: `「客户端到服务器」` or `「服务器到客户端」`.
+   - **Schedule**: `「手动」` or an interval from 15 minutes to 24 hours (legacy manual/auto settings migrate automatically).
+   - **Client name** (optional): up to 16 ASCII letters/digits/`_`/`-` used to label backups. Leave blank to auto-generate and persist a short tag like `Edge-Mac` / `Firefox-Mac`.
+4. Click `「保存设置」`, then `「立即同步」`; if a schedule is selected, sync also runs automatically on that interval.
 
-Sync aligns nodes by browser bookmark node ID while keeping server `uid` values stable. On every change, the pre-change tree is exported as an HTML backup, keeping the 5 most recent versions (downloadable under `「历史备份」`, with time, size and bookmark count). The sync token is independent of the web login password; revoking it does not affect login.
+Each direction takes a pre-change HTML backup: C→S exports the server tree before writing to the database; S→C has the extension upload the browser tree before aligning it (write-back only starts after the backup upload succeeds). Backups carry direction and device tags such as `1bmsync-srv-Edge-Mac-20261228-103500.html` and `1bmsync-cli-Firefox-Mac-20261228-103500.html`, with 5 most recent kept per side under `「历史备份」` (showing device, time, size, bookmark count and folder count). The sync token is independent of the web login password; revoking it does not affect login.
 
-> **Note**: the service keeps only one sync token, and every push treats the sender's bookmark tree as the source of truth. Enable sync in only one browser at a time; otherwise alternating pushes from two browsers overwrite each other. Firefox fixed root folders (Bookmarks Menu / Toolbar / Other / Mobile) are unwrapped by node ID, matching the Chromium extension.
+> **Note**: the service keeps only one sync token, so enable sync in only one browser at a time. When switching directions, decide which side is authoritative first and restore from `「历史备份」` if needed.
 
 Security details: the token is rendered server-side once and never passed in a URL query; the extension requests `optional_host_permissions` and asks only for the origin of your configured service address when saving, warning if the URL is a public HTTP address; on a 401 (token revoked or factory reset), the extension clears its local token and draft and prompts you to regenerate.
 

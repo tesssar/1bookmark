@@ -1,6 +1,8 @@
 // 1bookmark 同步扩展（Firefox）· 后台 event page
-// 职责：把 Firefox 书签树读出来，映射成带 ref 的 JSON，POST 到服务端 /api/sync。
-// 单向：只从浏览器推到服务端，不回写浏览器。与 extension/ 的 Chrome 内核版共用协议。
+// 两个方向：
+//   c2s（客户端到服务器）：把 Firefox 书签树映射成带 ref 的 JSON，POST 到 /api/sync；
+//   s2c（服务器到客户端）：先上传浏览器当前书签 HTML 备份，再按 ref 差量对齐服务端树。
+// 与 Chrome 内核版共用同一套服务端协议。
 
 const ALARM_NAME = "1bookmark-sync";
 const DEFAULT_INTERVAL = 60; // 分钟
@@ -8,23 +10,63 @@ const DEFAULTS = {
   serverUrl: "",
   token: "",
   interval: DEFAULT_INTERVAL,
-  autoSync: true,
+  direction: "c2s",
+  deviceName: "",
+  autoSync: true, // 旧配置兼容字段
 };
 const STATUS_KEY = "lastSync";
 
 // Firefox bookmarks.getTree() 的根节点 id=0，其固定外壳是：
 // 1=书签菜单、2=书签工具栏、3=其他书签、4=移动书签。
-// 按 id 而不是按标题识别，中文/英文界面行为一致；拆掉外壳后子项提升到顶层，
-// 由服务端按 skipNames 名单决定拆不拆——与 HTML 导入完全同一套规则。
+// 按 id 而不是按标题识别，中文/英文界面行为一致；写回时保留外壳本身，
+// 服务端根层内容统一挂到「1」（书签菜单）下。
 const ROOT_SHELL_IDS = new Set(["1", "2", "3", "4"]);
 
 // ---------- 配置 ----------
 
 async function getConfig() {
-  return await browser.storage.local.get(DEFAULTS);
+  const cfg = await browser.storage.local.get(DEFAULTS);
+  // 旧版只有「同步方式」auto/manual：平滑迁移为 interval（0 = 手动）与 direction=c2s。
+  if (!cfg.scheduleV2) {
+    if (cfg.mode === "manual" || cfg.autoSync === false) cfg.interval = 0;
+    else if (!(cfg.interval > 0)) cfg.interval = DEFAULT_INTERVAL;
+    cfg.scheduleV2 = true;
+    await browser.storage.local.set({ interval: cfg.interval, scheduleV2: true });
+  }
+  if (cfg.direction !== "s2c") cfg.direction = "c2s";
+  return cfg;
 }
 
-// ---------- 书签树映射 ----------
+// 设备标识：留空自动生成「浏览器-系统」短标签并固化，浏览器升级不会改名字；
+// 弹窗填了自定义名称就覆盖它。
+function defaultDeviceName() {
+  const ua = navigator.userAgent || "";
+  let browserName = "Browser";
+  if (/Edg\//.test(ua)) browserName = "Edge";
+  else if (/Firefox\//.test(ua)) browserName = "Firefox";
+  else if (/Chrome\//.test(ua)) browserName = "Chrome";
+  else if (/Safari\//.test(ua)) browserName = "Safari";
+
+  let os = "Other";
+  if (/Windows/.test(ua)) os = "Win";
+  else if (/Android/.test(ua)) os = "And";
+  else if (/iPhone|iPad|iPod/.test(ua)) os = "iOS";
+  else if (/Mac OS X|Macintosh/.test(ua)) os = "Mac";
+  else if (/Linux/.test(ua)) os = "Lin";
+  return (browserName + "-" + os).slice(0, 16);
+}
+
+async function ensureDeviceName(configured) {
+  const explicit = String(configured || "").trim().slice(0, 16);
+  if (explicit) return explicit;
+  const { autoDeviceName } = await browser.storage.local.get("autoDeviceName");
+  if (autoDeviceName) return autoDeviceName;
+  const generated = defaultDeviceName();
+  await browser.storage.local.set({ autoDeviceName: generated });
+  return generated;
+}
+
+// ---------- 书签树映射与 HTML 备份 ----------
 
 // Firefox 的 BookmarkTreeNode 带 type 字段，分隔符既没有 url 也没有 children，
 // 不能当成空文件夹推上去；Chrome 内核版没有这个类型，这里显式过滤。
@@ -63,6 +105,140 @@ async function collectRoots() {
   return result;
 }
 
+function escapeHTML(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function bookmarksToHTML(nodes) {
+  let out = '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n' +
+    '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n' +
+    '<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n';
+  function walk(list, indent) {
+    for (const n of list || []) {
+      if (n.type === "separator") {
+        out += indent + '<HR>\n';
+        continue;
+      }
+      if (n.url) {
+        out += indent + '<DT><A HREF="' + escapeHTML(n.url) + '">' + escapeHTML(n.title) + '</A>\n';
+      } else {
+        out += indent + '<DT><H3>' + escapeHTML(n.title) + '</H3>\n' + indent + '<DL><p>\n';
+        walk(n.children, indent + "    ");
+        out += indent + '</DL><p>\n';
+      }
+    }
+  }
+  walk(nodes, "    ");
+  return out + '</DL><p>\n';
+}
+
+async function exportBrowserHTML() {
+  const tree = await browser.bookmarks.getTree();
+  const roots = tree[0] ? tree[0].children || [] : tree;
+  return bookmarksToHTML(roots);
+}
+
+// 按 ref 差量对齐：以服务端树为准更新/新增/删除，固定外壳本身不动。
+// 有 ref 的节点按浏览器节点 id 直接定位；无 ref（网页端新增 / HTML 导入）只能新建。
+// 调用方必须已经成功上传客户端备份，否则绝不执行这里。
+async function writeBackTree(nodes) {
+  const tree = await browser.bookmarks.getTree();
+  const roots = tree[0] ? tree[0].children || [] : [];
+  const target = roots.find((r) => String(r.id) === "1") ||
+    roots.find((r) => ROOT_SHELL_IDS.has(String(r.id)));
+  if (!target) throw new Error("找不到可写回的书签根目录");
+  const targetId = String(target.id);
+
+  // 现状索引 + 受管理节点集合（外壳 1/2/3/4 下所有后代，即删除阶段的候选）
+  const byId = new Map();
+  const managed = new Set();
+  function indexNode(node, parentId) {
+    const id = String(node.id);
+    byId.set(id, { id, parentId: parentId || "", title: node.title || "", url: node.url || "" });
+    managed.add(id);
+    for (const c of node.children || []) indexNode(c, id);
+  }
+  for (const root of roots) {
+    if (!ROOT_SHELL_IDS.has(String(root.id))) continue;
+    for (const child of root.children || []) indexNode(child, String(root.id));
+  }
+
+  let created = 0, updated = 0;
+  const used = new Set();
+
+  async function applyList(list, parentId) {
+    const seq = [];
+    for (const n of list || []) {
+      const ref = n.ref ? String(n.ref) : "";
+      if (!n.folder && !n.url) continue;
+      const title = n.folder ? (n.title || "未命名文件夹") : (n.title || n.url || "未命名书签");
+      const url = n.folder ? "" : (n.url || "");
+      let id = "";
+
+      if (ref && !ROOT_SHELL_IDS.has(ref) && byId.has(ref) && !used.has(ref)) {
+        id = ref;
+        used.add(id);
+        const cur = byId.get(id);
+        if (cur.title !== title || (!n.folder && cur.url !== url)) {
+          await browser.bookmarks.update(id, n.folder ? { title } : { title, url });
+          updated++;
+        }
+        if (cur.parentId !== parentId) {
+          await browser.bookmarks.move(id, { parentId });
+        }
+        managed.delete(id);
+      } else {
+        const info = { parentId, title };
+        if (!n.folder) info.url = url;
+        const node = await browser.bookmarks.create(info);
+        id = String(node.id);
+        byId.set(id, { id, parentId, title, url });
+        created++;
+        managed.delete(id);
+      }
+      seq.push(id);
+      if (n.folder) await applyList(n.children, id);
+    }
+    // 仅对顺序错位的节点调用 move，保证同层顺序与服务端一致
+    const actual = (await browser.bookmarks.getChildren(parentId)).map((c) => String(c.id));
+    for (let i = 0; i < seq.length; i++) {
+      if (actual[i] === seq[i]) continue;
+      await browser.bookmarks.move(seq[i], { parentId, index: i });
+      const from = actual.indexOf(seq[i]);
+      if (from >= 0) actual.splice(from, 1);
+      actual.splice(i, 0, seq[i]);
+    }
+  }
+  await applyList(nodes, targetId);
+
+  // 删除服务端树里不存在的节点：自底向上，避免级联删导致重复计数
+  function depthOf(id) {
+    let d = 0, cur = byId.get(id);
+    while (cur && cur.parentId && !ROOT_SHELL_IDS.has(cur.parentId)) {
+      d++;
+      cur = byId.get(cur.parentId);
+    }
+    return d;
+  }
+  const toDelete = Array.from(managed).sort((a, b) => depthOf(b) - depthOf(a));
+  let deleted = 0;
+  for (const id of toDelete) {
+    if (!byId.has(id)) continue;
+    try {
+      await browser.bookmarks.removeTree(id);
+      deleted++;
+    } catch (e) {
+      // 祖先级联删掉的，忽略
+    }
+    byId.delete(id);
+  }
+  return { created, updated, deleted };
+}
+
 // ---------- 同步执行 ----------
 
 // 令牌被服务端撤销或重置后，本地那份副本（正式配置 + 草稿）都失效了。
@@ -77,19 +253,32 @@ async function clearExpiredToken() {
   }
 }
 
+async function handleErrorResponse(resp, at, reason, direction) {
+  if (resp.status === 401) {
+    await clearExpiredToken();
+    return {
+      ok: false, at, direction, reason, tokenExpired: true,
+      error: "同步令牌已失效（服务端已撤销或重置），请在设置页重新生成并填入新令牌",
+    };
+  }
+  const text = await resp.text().catch(() => "");
+  return {
+    ok: false, at, direction, reason,
+    error: "HTTP " + resp.status + (text ? " " + text.slice(0, 120) : ""),
+  };
+}
+
 let syncing = false;
 
 async function runSync(reason) {
   if (syncing) return { ok: false, skipped: "busy" };
   const cfg = await getConfig();
   const startedAt = Date.now();
+  const tag = reason || "manual";
   if (!cfg.serverUrl || !cfg.token) {
-    // 配置缺失也要写状态，否则 popup 只会看到「尚未同步」，无法定位。
     const status = {
-      ok: false,
-      at: startedAt,
+      ok: false, at: startedAt, direction: cfg.direction, reason: tag,
       error: "未配置服务地址或令牌（请在弹窗填好并点保存设置）",
-      reason: reason || "manual",
     };
     await browser.storage.local.set({ [STATUS_KEY]: status });
     return status;
@@ -98,49 +287,14 @@ async function runSync(reason) {
   syncing = true;
   let status;
   try {
-    const roots = await collectRoots();
-    const endpoint = cfg.serverUrl.replace(/\/+$/, "") + "/api/sync";
-    const resp = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + cfg.token,
-      },
-      body: JSON.stringify({ roots }),
-    });
-    if (!resp.ok) {
-      if (resp.status === 401) {
-        // 令牌已失效（服务端撤销或恢复出厂设置）。清掉本地副本，并把提示写进状态。
-        await clearExpiredToken();
-        status = {
-          ok: false,
-          at: startedAt,
-          error: "同步令牌已失效（服务端已撤销或重置），请在设置页重新生成并填入新令牌",
-          tokenExpired: true,
-          reason: reason || "manual",
-        };
-        await browser.storage.local.set({ [STATUS_KEY]: status });
-        return status;
-      }
-      const text = await resp.text().catch(() => "");
-      throw new Error("HTTP " + resp.status + (text ? " " + text.slice(0, 120) : ""));
-    }
-    const data = await resp.json();
-    status = {
-      ok: true,
-      at: startedAt,
-      created: data.created || 0,
-      updated: data.updated || 0,
-      deleted: data.deleted || 0,
-      backup: data.backup || "",
-      reason: reason || "manual",
-    };
+    const device = await ensureDeviceName(cfg.deviceName);
+    status = cfg.direction === "s2c"
+      ? await runSyncToClient(cfg, device, startedAt, tag)
+      : await runSyncToServer(cfg, device, startedAt, tag);
   } catch (err) {
     status = {
-      ok: false,
-      at: startedAt,
+      ok: false, at: startedAt, direction: cfg.direction, reason: tag,
       error: String(err && err.message ? err.message : err),
-      reason: reason || "manual",
     };
   } finally {
     syncing = false;
@@ -150,12 +304,65 @@ async function runSync(reason) {
   return status;
 }
 
+async function runSyncToServer(cfg, device, at, reason) {
+  const roots = await collectRoots();
+  const endpoint = cfg.serverUrl.replace(/\/+$/, "") + "/api/sync";
+  const resp = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + cfg.token,
+    },
+    body: JSON.stringify({ roots, device }),
+  });
+  if (!resp.ok) return await handleErrorResponse(resp, at, reason, "c2s");
+  const data = await resp.json();
+  return {
+    ok: true, at, direction: "c2s", reason,
+    created: data.created || 0,
+    updated: data.updated || 0,
+    deleted: data.deleted || 0,
+    backup: data.backup || "",
+  };
+}
+
+async function runSyncToClient(cfg, device, at, reason) {
+  const base = cfg.serverUrl.replace(/\/+$/, "");
+  const pull = await fetch(base + "/api/sync", {
+    headers: { Authorization: "Bearer " + cfg.token },
+  });
+  if (!pull.ok) return await handleErrorResponse(pull, at, reason, "s2c");
+  const data = await pull.json();
+
+  // 备份必须先落盘成功；上传失败就中止，绝不碰浏览器书签。
+  const html = await exportBrowserHTML();
+  const backupResp = await fetch(base + "/api/sync/client-backup", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + cfg.token,
+    },
+    body: JSON.stringify({ device, html }),
+  });
+  if (!backupResp.ok) return await handleErrorResponse(backupResp, at, reason, "s2c");
+  const backupData = await backupResp.json();
+
+  const res = await writeBackTree(data.tree || []);
+  return {
+    ok: true, at, direction: "s2c", reason,
+    created: res.created,
+    updated: res.updated,
+    deleted: res.deleted,
+    backup: backupData.backup || "",
+  };
+}
+
 // ---------- 定时 ----------
 
 async function setupAlarm() {
   const cfg = await getConfig();
   await browser.alarms.clear(ALARM_NAME);
-  if (cfg.autoSync && cfg.interval > 0) {
+  if (cfg.interval > 0) {
     browser.alarms.create(ALARM_NAME, { periodInMinutes: cfg.interval });
   }
 }

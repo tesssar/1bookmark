@@ -11,10 +11,11 @@ import (
 // TreeNode 是导入导出用的内存书签树节点。
 // 根节点本身不代表任何文件夹，它的 Children 就是根层内容。
 type TreeNode struct {
-	IsFolder bool
-	Name     string // 文件夹名或书签标题
-	URL      string // 仅书签
-	Children []*TreeNode
+	IsFolder  bool
+	Name      string // 文件夹名或书签标题
+	URL       string // 仅书签
+	SourceRef string // 同步来源的节点 id（浏览器书签节点 id），无来源时为空
+	Children  []*TreeNode
 }
 
 // Stats 是书签树规模统计。
@@ -50,7 +51,7 @@ func (s *Store) ExportTree(ctx context.Context) (*TreeNode, error) {
 	children := make(map[int64][]treeEntry)
 
 	frows, err := s.db.QueryContext(ctx,
-		`SELECT id, parent_id, name, sort_order FROM folders WHERE deleted_at IS NULL`)
+		`SELECT id, parent_id, name, sort_order, source_ref FROM folders WHERE deleted_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("读取文件夹: %w", err)
 	}
@@ -60,12 +61,13 @@ func (s *Store) ExportTree(ctx context.Context) (*TreeNode, error) {
 			parent sql.NullInt64
 			name   string
 			order  int
+			ref    sql.NullString
 		)
-		if err := frows.Scan(&id, &parent, &name, &order); err != nil {
+		if err := frows.Scan(&id, &parent, &name, &order, &ref); err != nil {
 			frows.Close()
 			return nil, fmt.Errorf("读取文件夹: %w", err)
 		}
-		node := &TreeNode{IsFolder: true, Name: name}
+		node := &TreeNode{IsFolder: true, Name: name, SourceRef: ref.String}
 		key := int64(0)
 		if parent.Valid {
 			key = parent.Int64
@@ -79,7 +81,7 @@ func (s *Store) ExportTree(ctx context.Context) (*TreeNode, error) {
 	frows.Close()
 
 	lrows, err := s.db.QueryContext(ctx,
-		`SELECT folder_id, title, url, sort_order FROM links WHERE deleted_at IS NULL`)
+		`SELECT folder_id, title, url, sort_order, source_ref FROM links WHERE deleted_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("读取书签: %w", err)
 	}
@@ -89,12 +91,13 @@ func (s *Store) ExportTree(ctx context.Context) (*TreeNode, error) {
 			title    string
 			url      string
 			order    int
+			ref      sql.NullString
 		)
-		if err := lrows.Scan(&folderID, &title, &url, &order); err != nil {
+		if err := lrows.Scan(&folderID, &title, &url, &order, &ref); err != nil {
 			lrows.Close()
 			return nil, fmt.Errorf("读取书签: %w", err)
 		}
-		node := &TreeNode{Name: title, URL: url}
+		node := &TreeNode{Name: title, URL: url, SourceRef: ref.String}
 		key := int64(0)
 		if folderID.Valid {
 			key = folderID.Int64

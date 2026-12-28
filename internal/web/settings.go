@@ -174,7 +174,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if plain, ok := r.Context().Value(syncTokenPlainKey{}).(string); ok {
 		data.SyncTokenPlain = plain
 	}
-	data.SyncBackups = s.syncBackups()
+	for _, b := range s.syncBackups() {
+		if b.Kind == "cli" {
+			data.ClientBackups = append(data.ClientBackups, b)
+		} else {
+			data.ServerBackups = append(data.ServerBackups, b)
+		}
+	}
 	s.fillAppearance(ctx, data)
 	data.Message = messageText(r.URL.Query().Get("msg"))
 	s.render(w, http.StatusOK, "settings.html", data)

@@ -187,6 +187,164 @@ func TestSyncBackupLinkCount(t *testing.T) {
 	}
 }
 
+func TestCleanDeviceName(t *testing.T) {
+	cases := map[string]string{
+		"Edge-Mac":          "Edge-Mac",
+		" 工作本 FF ":          "FF",
+		"a/b\\c:d":          "a-b-c-d",
+		"":                  "unknown",
+		"---":               "unknown",
+		"VeryLongDeviceName": "VeryLongDevi",
+	}
+	for raw, want := range cases {
+		if got := cleanDeviceName(raw); got != want {
+			t.Errorf("cleanDeviceName(%q) = %q, 期望 %q", raw, got, want)
+		}
+	}
+}
+
+func getSync(srv *Server, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/sync", nil)
+	req.Header.Set("Origin", "chrome-extension://test-extension-id")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSyncPull(t *testing.T) {
+	ctx := context.Background()
+	srv, st, _ := newTestServer(t)
+	token, _ := st.CreateSyncToken(ctx)
+
+	if rec := getSync(srv, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("无令牌拉取状态 = %d, 期望 401", rec.Code)
+	}
+	roots := []*store.SyncNode{
+		{Ref: "f1", Title: "工具", Folder: true, Children: []*store.SyncNode{
+			{Ref: "l1", Title: "GitHub", URL: "https://github.com"},
+		}},
+		{Ref: "l2", Title: "示例", URL: "https://example.com"},
+	}
+	if rec := postSync(srv, syncBody(t, roots), token); rec.Code != http.StatusOK {
+		t.Fatalf("推送状态 = %d", rec.Code)
+	}
+	rec := getSync(srv, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("拉取状态 = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "chrome-extension://test-extension-id" {
+		t.Fatalf("CORS 来源 = %q", got)
+	}
+	var pull syncPullResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &pull); err != nil {
+		t.Fatalf("解析拉取响应: %v", err)
+	}
+	if !pull.OK || len(pull.Tree) != 2 {
+		t.Fatalf("拉取响应 = %+v, 期望 2 个根层节点", pull)
+	}
+	if !pull.Tree[0].Folder || pull.Tree[0].Title != "工具" || pull.Tree[0].Ref != "f1" ||
+		len(pull.Tree[0].Children) != 1 || pull.Tree[0].Children[0].Title != "GitHub" ||
+		pull.Tree[0].Children[0].Ref != "l1" || pull.Tree[1].URL != "https://example.com" ||
+		pull.Tree[1].Ref != "l2" {
+		t.Fatalf("拉取树结构或 ref 不对: %+v", pull.Tree)
+	}
+}
+
+func postClientBackup(srv *Server, body []byte, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/sync/client-backup", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "moz-extension://test-extension-id")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestClientBackupEndpoint(t *testing.T) {
+	ctx := context.Background()
+	srv, st, _ := newTestServer(t)
+	token, _ := st.CreateSyncToken(ctx)
+
+	html := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Bookmarks</TITLE><H1>Bookmarks</H1>
+<DL><p>
+<DT><A HREF="https://a.example">A</A>
+<DT><H3>文件夹</H3><DL><p>
+<DT><A HREF="https://b.example">B</A>
+</DL><p>
+</DL><p>`
+	body, _ := json.Marshal(clientBackupRequest{Device: "Firefox-Mac", HTML: html})
+
+	if rec := postClientBackup(srv, body, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("无令牌上传状态 = %d, 期望 401", rec.Code)
+	}
+	rec := postClientBackup(srv, body, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("上传状态 = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp clientBackupResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析响应: %v", err)
+	}
+	if !resp.OK || resp.Links != 2 || resp.Folders != 1 ||
+		!strings.HasPrefix(resp.Backup, "1bmsync-cli-Firefox-Mac-") {
+		t.Fatalf("响应 = %+v", resp)
+	}
+	if _, err := os.Stat(filepath.Join(srv.backupDir, resp.Backup)); err != nil {
+		t.Fatalf("客户端备份文件不存在: %v", err)
+	}
+	views := srv.syncBackups()
+	if len(views) != 1 || views[0].Kind != "cli" || views[0].Device != "Firefox-Mac" ||
+		views[0].Links != 2 || views[0].Folders != 1 {
+		t.Fatalf("备份列表 = %+v", views)
+	}
+	// 非法 HTML 必须拒绝，避免写进垃圾备份
+	bad, _ := json.Marshal(clientBackupRequest{Device: "Edge-Mac", HTML: "<html>not bookmarks</html>"})
+	if rec := postClientBackup(srv, bad, token); rec.Code != http.StatusBadRequest {
+		t.Fatalf("非法 HTML 状态 = %d, 期望 400", rec.Code)
+	}
+}
+
+func TestSyncBackupsSeparateRolling(t *testing.T) {
+	ctx := context.Background()
+	srv, st, _ := newTestServer(t)
+	token, _ := st.CreateSyncToken(ctx)
+	html := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+<TITLE>Bookmarks</TITLE><H1>Bookmarks</H1><DL><p>
+<DT><A HREF="https://a.example">A</A>
+</DL><p>`
+	body, _ := json.Marshal(clientBackupRequest{Device: "Edge-Mac", HTML: html})
+
+	// 交替写 7 次服务器备份与 7 次客户端备份，两栏各自应留下 5 份。
+	for i := 0; i < 7; i++ {
+		roots := []*store.SyncNode{{Ref: "l1", Title: "标题" + string(rune('A'+i)), URL: "https://a.example"}}
+		if rec := postSync(srv, syncBody(t, roots), token); rec.Code != http.StatusOK {
+			t.Fatalf("第 %d 次同步状态 = %d", i, rec.Code)
+		}
+		if rec := postClientBackup(srv, body, token); rec.Code != http.StatusOK {
+			t.Fatalf("第 %d 次客户端备份状态 = %d", i, rec.Code)
+		}
+	}
+	srvN, cliN := 0, 0
+	for _, b := range srv.syncBackups() {
+		if b.Kind == "cli" {
+			cliN++
+		} else {
+			srvN++
+		}
+	}
+	if srvN != 5 || cliN != 5 {
+		t.Fatalf("服务器备份 = %d, 客户端备份 = %d, 期望各 5", srvN, cliN)
+	}
+}
+
 func TestSyncTokenRevokedByReset(t *testing.T) {
 	ctx := context.Background()
 	_, st, _ := newTestServer(t)

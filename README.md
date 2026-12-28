@@ -161,7 +161,7 @@ services:
    - **Chrome / Edge 等**：打开 `chrome://extensions`，开启开发者模式，点「加载已解压的扩展程序」，选 `extension-chrome/` 目录。
    - **Firefox**：打开 `about:debugging#/runtime/this-firefox`，点「临时加载附加组件」，选 `extension-firefox/manifest.json`
      （临时加载在 Firefox 重启后失效，适合本地调试；正式分发需签名）。
-   扩展图标用的就是本项目的 logo。
+   扩展图标用的就是本项目的 logo。每次发版也会在 GitHub Release 附上 `extension-chrome.zip` 与 `extension-firefox.zip`，可直接下载解压后加载。
 3. 点扩展图标，第一项「为此浏览器起个名字」（可选）：用于区分历史备份来源，限 16 个字母、数字、下划线或短横线；
    留空自动生成 `Edge-Mac` / `Firefox-Mac` 这类短标签并固化，浏览器升级也不会改名字。
    然后填服务地址（如 `http://192.168.1.1:18081`，不带末尾 `/`）和令牌，再选：

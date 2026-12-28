@@ -147,7 +147,7 @@ Two optional extensions share the same design and behavior, with a selectable **
 2. Install for your browser:
    - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome/` directory.
    - **Firefox**: open `about:debugging#/runtime/this-firefox`, click `「临时加载附加组件」`, and select `extension-firefox/manifest.json` (temporary load does not survive a Firefox restart; signing is required for distribution).
-   The extension icon uses the project logo.
+   The extension icon uses the project logo. Each release also attaches `extension-chrome.zip` and `extension-firefox.zip` on the GitHub Release page for direct download.
 3. Click the extension icon. The first field is `「为此浏览器起个名字」` (optional): up to 16 ASCII letters/digits/`_`/`-` used to label backups. Leave blank to auto-generate and persist a short tag like `Edge-Mac` / `Firefox-Mac`. Then enter the service URL (e.g. `http://192.168.1.1:18081`, no trailing `/`) and the token, and choose:
    - **Sync direction**: `「浏览器→服务器同步」` or `「服务器→浏览器同步」`.
    - **Schedule**: `「手动」` or an interval from 15 minutes to 24 hours.

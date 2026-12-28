@@ -68,7 +68,8 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: docker buildx imagetools create --tag tesssar/1bookmark:latest "tesssar/1bookmark:${VERSION}"
 
-  # 每次打 v* 标签自动生成一个同名 GitHub Release（发布说明由 GitHub 按提交自动生成）。
+  # 每次打 v* 标签自动生成一个同名 GitHub Release（发布说明由 GitHub 按提交自动生成），
+  # 并把两套浏览器扩展分别打成 zip 作为 Release 附件，方便直接下载解压加载。
   # 只需内置 GITHUB_TOKEN，不依赖额外 PAT；需仓库 Actions 权限为 Read and write permissions。
   release:
     needs: build
@@ -77,9 +78,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: 创建 GitHub Release
+      - name: 打包两套浏览器扩展
+        run: |
+          (cd extension-chrome && zip -r ../extension-chrome.zip .)
+          (cd extension-firefox && zip -r ../extension-firefox.zip .)
+
+      - name: 创建 GitHub Release 并附上扩展压缩包
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        run: gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes
+        run: gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes extension-chrome.zip extension-firefox.zip

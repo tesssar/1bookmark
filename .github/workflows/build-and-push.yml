@@ -78,21 +78,31 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
       - name: 打包两套浏览器扩展
         run: |
           python3 - <<'PY'
           import pathlib, zipfile
           for name in ("extension-chrome", "extension-firefox"):
               root = pathlib.Path(name)
+              files = [p for p in sorted(root.rglob("*")) if p.is_file()]
+              if not files:
+                  raise SystemExit(f"{name}: 没有找到扩展文件")
               with zipfile.ZipFile(f"{name}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
-                  for p in sorted(root.rglob("*")):
-                      if p.is_file():
-                          zf.write(p, p.relative_to(root))
+                  for p in files:
+                      zf.write(p, p.relative_to(root))
           PY
 
-      - name: 创建 GitHub Release 并附上扩展压缩包
+      - name: 发布 GitHub Release 并附上扩展压缩包
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        run: gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes extension-chrome.zip extension-firefox.zip
+        run: |
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" extension-chrome.zip extension-firefox.zip --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes extension-chrome.zip extension-firefox.zip
+          fi

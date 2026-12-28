@@ -138,7 +138,7 @@ Public paths are only `/login`, `/static/`, `/background/` and `/api/sync` (the 
 Two optional extensions share the same design and behavior, with a selectable **sync direction**:
 
 - **Browser → Server sync**: push browser bookmarks to the service, aligned by browser bookmark node ID while keeping server `uid` values stable.
-- **Server → Browser sync**: pull the server tree (including `source_ref`), upload an HTML backup of the current browser bookmarks first, then align the browser tree by node ID: update existing nodes, create missing ones, and delete nodes absent from the server — the server wins, fixed browser roots are untouched, and root-level items go under Bookmarks Bar / Bookmarks Menu.
+- **Server → Browser sync**: pull the server tree (including `source_ref`), upload an HTML backup of the current browser bookmarks first, then align the browser tree by node ID: update existing nodes, create missing ones, and delete nodes absent from the server — the server wins. Sync is strictly scoped to the primary toolbar (Bookmarks Bar in Edge/Chrome, Bookmarks Toolbar in Firefox); other fixed shells (Other Bookmarks, Bookmarks Menu, Mobile Bookmarks) are never read, written, or deleted.
 
 - Chromium-based browsers: `extension-chrome/` (Manifest V3)
 - Firefox 128+: `extension-firefox/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)

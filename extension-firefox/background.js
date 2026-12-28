@@ -17,10 +17,11 @@ const STATUS_KEY = "lastSync";
 
 // Firefox bookmarks.getTree() 的根节点 id=root________，其固定外壳是：
 // menu________=书签菜单、toolbar_____=书签工具栏、unfiled_____=其他书签、mobile______=移动书签。
-// 按 id 而不是按标题识别，中文/英文界面行为一致；写回时保留外壳本身，
-// 服务端根层内容统一挂到「menu________」（书签菜单）下。
+// 按 id 而不是按标题识别，中文/英文界面行为一致。同步范围严格限定在
+// PRIMARY_SHELL_ID（toolbar_____ 书签工具栏，与 Edge/Chrome 的「收藏夹栏」对应）：
+// 其它外壳（书签菜单、其他书签、移动书签）不读、不写、不删，避免误清空。
 const ROOT_SHELL_IDS = new Set(["menu________", "toolbar_____", "unfiled_____", "mobile______"]);
-const PRIMARY_SHELL_ID = "menu________";
+const PRIMARY_SHELL_ID = "toolbar_____";
 
 // ---------- 配置 ----------
 
@@ -85,22 +86,15 @@ function mapNode(node) {
   return out;
 }
 
-// 按固定根 id 拆掉外壳，只推壳里的真实书签/文件夹。
+// 只采集主外壳（书签工具栏）里的真实书签/文件夹，其它外壳一律不参与同步。
 async function collectRoots() {
   const tree = await browser.bookmarks.getTree();
+  const roots = tree[0] ? tree[0].children || [] : tree;
+  const bar = roots.find((r) => String(r.id) === PRIMARY_SHELL_ID);
   const result = [];
-  for (const root of tree) {
-    for (const child of root.children || []) {
-      if (ROOT_SHELL_IDS.has(String(child.id))) {
-        for (const item of child.children || []) {
-          const mapped = mapNode(item);
-          if (mapped) result.push(mapped);
-        }
-      } else {
-        const mapped = mapNode(child);
-        if (mapped) result.push(mapped);
-      }
-    }
+  for (const item of bar ? bar.children || [] : []) {
+    const mapped = mapNode(item);
+    if (mapped) result.push(mapped);
   }
   return result;
 }
@@ -142,18 +136,18 @@ async function exportBrowserHTML() {
   return bookmarksToHTML(roots);
 }
 
-// 按 ref 差量对齐：以服务端树为准更新/新增/删除，固定外壳本身不动。
-// 有 ref 的节点按浏览器节点 id 直接定位；无 ref（网页端新增 / HTML 导入）只能新建。
+// 按 ref 差量对齐：以服务端树为准，只更新/新增/删除主外壳（书签工具栏）内的节点，
+// 固定外壳与其它外壳本身都不动。有 ref 的节点按浏览器节点 id 直接定位；
+// 无 ref（网页端新增 / HTML 导入）只能新建。
 // 调用方必须已经成功上传浏览器备份，否则绝不执行这里。
 async function writeBackTree(nodes) {
   const tree = await browser.bookmarks.getTree();
   const roots = tree[0] ? tree[0].children || [] : [];
-  const target = roots.find((r) => String(r.id) === PRIMARY_SHELL_ID) ||
-    roots.find((r) => ROOT_SHELL_IDS.has(String(r.id)));
-  if (!target) throw new Error("找不到可写回的书签根目录");
+  const target = roots.find((r) => String(r.id) === PRIMARY_SHELL_ID);
+  if (!target) throw new Error("找不到可写回的书签根目录（书签工具栏）");
   const targetId = String(target.id);
 
-  // 现状索引 + 受管理节点集合（四个固定外壳下所有后代，即删除阶段的候选）
+  // 现状索引 + 受管理节点集合（仅主外壳下的后代，即删除阶段的候选）
   const byId = new Map();
   const managed = new Set();
   function indexNode(node, parentId) {
@@ -162,10 +156,7 @@ async function writeBackTree(nodes) {
     managed.add(id);
     for (const c of node.children || []) indexNode(c, id);
   }
-  for (const root of roots) {
-    if (!ROOT_SHELL_IDS.has(String(root.id))) continue;
-    for (const child of root.children || []) indexNode(child, String(root.id));
-  }
+  for (const child of target.children || []) indexNode(child, targetId);
 
   let created = 0, updated = 0;
   const used = new Set();
@@ -218,7 +209,7 @@ async function writeBackTree(nodes) {
   // 删除服务端树里不存在的节点：自底向上，避免级联删导致重复计数
   function depthOf(id) {
     let d = 0, cur = byId.get(id);
-    while (cur && cur.parentId && !ROOT_SHELL_IDS.has(cur.parentId)) {
+    while (cur && cur.parentId && cur.parentId !== targetId) {
       d++;
       cur = byId.get(cur.parentId);
     }

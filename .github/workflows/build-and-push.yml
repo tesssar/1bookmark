@@ -4,7 +4,9 @@ name: build-and-push
 # 纯 Go 交叉编译，不需要 QEMU 模拟器。
 #
 # 只有 v* 正式版会推镜像：latest 永远与最新的 v* 版本标签指向同一份镜像，同时带同名版本标签。
-# 不打 commit sha 标签，避免历史标签堆积；打 v* 标签时还会自动创建同名 GitHub Release。
+# 发布顺序固定为「先推版本标签 → 再单独更新 latest」，保证 Docker Hub 上 latest 的
+# 更新时间晚于版本标签，避免 latest 排在版本标签后面；不重复构建，也不打 commit sha 标签。
+# 打 v* 标签时还会自动创建同名 GitHub Release。
 
 on:
   push:
@@ -31,14 +33,14 @@ jobs:
           username: tesssar
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 打 v* 标签时推 latest + 同名版本标签，并把标签名作为版本号注入二进制；
+      # 打 v* 标签时先推同名版本标签，并把标签名作为版本号注入二进制；
       # 推 main 只做构建验证（push=false），不产生任何镜像标签，latest 永远等于最新正式版。
       - name: 计算镜像标签与版本号
         id: meta
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             echo "push=true" >> "$GITHUB_OUTPUT"
-            echo "tags=tesssar/1bookmark:latest,tesssar/1bookmark:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "tags=tesssar/1bookmark:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
             echo "push=false" >> "$GITHUB_OUTPUT"
@@ -46,7 +48,7 @@ jobs:
             echo "version=dev" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 构建并推送
+      - name: 构建并推送版本标签
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -57,6 +59,14 @@ jobs:
             VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # 版本标签落库后再把同一份多架构镜像指给 latest：不重新构建，
+      # 且保证 Docker Hub 的 Tags 列表中 latest 排在最新版本之前。
+      - name: 最后更新 latest 标签
+        if: steps.meta.outputs.push == 'true'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: docker buildx imagetools create --tag tesssar/1bookmark:latest "tesssar/1bookmark:${VERSION}"
 
   # 每次打 v* 标签自动生成一个同名 GitHub Release（发布说明由 GitHub 按提交自动生成）。
   # 只需内置 GITHUB_TOKEN，不依赖额外 PAT；需仓库 Actions 权限为 Read and write permissions。

@@ -3,7 +3,7 @@
 本文件记录 1bookmark 的版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号与 git 标签、镜像标签一一对应；两套浏览器扩展的版本号也与项目版本同步。
 
-## 未发布
+## v0.1.1 — 2026-12-28
 
 ### 新增
 
@@ -13,6 +13,7 @@
 
 - 同步备份文件名改为分钟级且明确标出方向与来源：服务器备份 `1bookmark-server-YYYY-MMDD-HHMM(from-<浏览器>).html`，浏览器备份 `1bookmark-<浏览器>-YYYY-MMDD-HHMM(from-server).html`；设置页历史备份条目显示完整文件名。
 - 不再识别或提供下载旧版 `1bookmark-sync-*` 秒级备份（磁盘上的旧文件不自动删除）。
+- 发版工作流改为先推版本标签、再单独把同一份多架构镜像指向 `latest`，保证 Docker Hub 上 `latest` 排在最新版本之前；两套扩展版本号同步为 `0.1.1`。
 
 ## v0.1.0 — 2026-12-28
 

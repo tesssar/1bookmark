@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "1bookmark 同步",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 Chrome 内核浏览器与 1bookmark 服务之间按方向同步书签。",
   "permissions": ["bookmarks", "alarms", "storage"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],

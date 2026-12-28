@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dustin/go-humanize"
 
@@ -30,20 +32,33 @@ import (
 // 备份按方向分别滚存，互不冲掉。
 
 const (
-	syncBackupKeep    = 5
-	serverBackupBase  = "1bookmark-sync-server-"
-	browserBackupBase = "1bookmark-sync-browser-"
-	syncBackupRegex   = `^1bookmark-sync-(server|browser)-([A-Za-z0-9_-]{1,16})-\d{8}-\d{6}(-\d+)?\.html$`
+	syncBackupKeep = 5
+	syncTimeLayout = "2006-0102-1504"
+	maxTokenName   = 32
 )
 
 var (
-	syncBackupRe   = regexp.MustCompile(syncBackupRegex)
-	browserCleanRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+	// 服务器备份：浏览器→服务器同步覆盖服务端前生成，出现在「服务器备份」栏。
+	serverBackupRe = regexp.MustCompile(`^1bookmark-server-(\d{4}-\d{4}-\d{4})\(from-([A-Za-z0-9_-]{1,16})\)(-\d+)?\.html$`)
+	// 浏览器备份：服务器→浏览器同步写回浏览器前生成，出现在「浏览器备份」栏。
+	browserBackupRe = regexp.MustCompile(`^1bookmark-([A-Za-z0-9_-]{1,16})-(\d{4}-\d{4}-\d{4})\(from-server\)(-\d+)?\.html$`)
+	browserCleanRe  = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+	tokenHashRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// syncTokenPlainKey 在「生成令牌」POST 与设置页渲染之间一次性传递明文令牌。
-// 只在当前请求的 context 里存活：不进 URL、浏览器历史、反代日志或 Referer。
+// syncTokenPlainKey / syncTokenNameKey 在「生成令牌」POST 与设置页渲染之间
+// 一次性传递明文令牌与名称。只在当前请求的 context 里存活：
+// 不进 URL、浏览器历史、反代日志或 Referer。
 type syncTokenPlainKey struct{}
+type syncTokenNameKey struct{}
+
+// syncTokenView 是设置页里展示的一把令牌（只含哈希，绝不含明文）。
+type syncTokenView struct {
+	Hash     string
+	Name     string
+	Created  string
+	LastUsed string // 空串表示尚未使用
+}
 
 // backupView 是设置页里一条可下载的备份。
 type backupView struct {
@@ -318,29 +333,34 @@ func writeSyncError(w http.ResponseWriter, status int, msg string) {
 
 // cleanBrowserName 把扩展上报的浏览器名收敛成安全、简短的文件名片段。
 // 只允许 ASCII 字母、数字、下划线和连字符，最多 16 字符；空或全非法时兜底 unknown。
+// "server" 是服务端专用标识，也退回 unknown，避免与服务器备份混淆。
 func cleanBrowserName(raw string) string {
 	name := browserCleanRe.ReplaceAllString(strings.TrimSpace(raw), "-")
 	name = strings.Trim(name, "-_")
 	if len(name) > 16 {
 		name = name[:16]
 	}
-	if name == "" {
+	if name == "" || name == "server" {
 		return "unknown"
 	}
 	return name
 }
 
 // writeSyncBackup 把给定的 Netscape HTML 写成一份带方向与浏览器标识的同步备份，
-// 并按方向滚动保留最近 syncBackupKeep 份。
+// 并按方向滚动保留最近 syncBackupKeep 份。文件名精确到分：
+//   - 服务器备份（浏览器→服务器）：1bookmark-server-YYYY-MMDD-HHMM(from-<浏览器>).html
+//   - 浏览器备份（服务器→浏览器）：1bookmark-<浏览器>-YYYY-MMDD-HHMM(from-server).html
 func (s *Server) writeSyncBackup(ctx context.Context, data []byte, kind, browserName string) (string, error) {
 	if err := os.MkdirAll(s.backupDir, 0o750); err != nil {
 		return "", fmt.Errorf("创建备份目录: %w", err)
 	}
-	base := serverBackupBase
+	clean := cleanBrowserName(browserName)
+	stamp := time.Now().Format(syncTimeLayout)
+	base := "1bookmark-server-" + stamp + "(from-" + clean + ")"
 	if kind == "browser" {
-		base = browserBackupBase
+		base = "1bookmark-" + clean + "-" + stamp + "(from-server)"
 	}
-	name := uniqueName(s.backupDir, base+cleanBrowserName(browserName)+"-"+time.Now().Format("20060102-150405"), ".html")
+	name := uniqueName(s.backupDir, base, ".html")
 	path := filepath.Join(s.backupDir, name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if err != nil {
@@ -369,11 +389,24 @@ func (s *Server) writeSyncBackup(ctx context.Context, data []byte, kind, browser
 type backupFile struct {
 	name   string
 	mod    time.Time
-	kind   string // server / browser
+	at     time.Time // 从文件名解析出的分钟时间，用于展示与滚动排序
+	kind   string    // server / browser
 	device string
 }
 
-// listSyncBackupFiles 列出所有同步备份，按 server/browser 分类。
+// parseSyncBackupName 从新格式文件名解析出方向、浏览器标识与分钟时间戳。
+// 旧格式（1bookmark-sync-...-秒级）不识别，不在设置页展示也不可下载。
+func parseSyncBackupName(name string) (kind, device, stamp string, ok bool) {
+	if m := serverBackupRe.FindStringSubmatch(name); m != nil {
+		return "server", m[2], m[1], true
+	}
+	if m := browserBackupRe.FindStringSubmatch(name); m != nil {
+		return "browser", m[1], m[2], true
+	}
+	return "", "", "", false
+}
+
+// listSyncBackupFiles 列出所有新格式同步备份，按 server/browser 分类。
 func (s *Server) listSyncBackupFiles() ([]backupFile, error) {
 	entries, err := os.ReadDir(s.backupDir)
 	if err != nil {
@@ -385,20 +418,24 @@ func (s *Server) listSyncBackupFiles() ([]backupFile, error) {
 			continue
 		}
 		name := e.Name()
-		m := syncBackupRe.FindStringSubmatch(name)
-		if m == nil {
+		kind, device, stamp, ok := parseSyncBackupName(name)
+		if !ok {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		out = append(out, backupFile{name: name, mod: info.ModTime(), kind: m[1], device: m[2]})
+		at, err := time.Parse(syncTimeLayout, stamp)
+		if err != nil {
+			at = info.ModTime()
+		}
+		out = append(out, backupFile{name: name, mod: info.ModTime(), at: at, kind: kind, device: device})
 	}
 	return out, nil
 }
 
-// pruneSyncBackups 按方向各自只保留最近 syncBackupKeep 份，按落盘时间排序。
+// pruneSyncBackups 按方向各自只保留最近 syncBackupKeep 份（按文件名时间，同分钟按落盘时间）。
 func (s *Server) pruneSyncBackups() error {
 	files, err := s.listSyncBackupFiles()
 	if err != nil {
@@ -413,10 +450,13 @@ func (s *Server) pruneSyncBackups() error {
 			continue
 		}
 		sort.Slice(list, func(i, j int) bool {
-			if list[i].mod.Equal(list[j].mod) {
-				return list[i].name < list[j].name
+			if !list[i].at.Equal(list[j].at) {
+				return list[i].at.Before(list[j].at)
 			}
-			return list[i].mod.Before(list[j].mod)
+			if !list[i].mod.Equal(list[j].mod) {
+				return list[i].mod.Before(list[j].mod)
+			}
+			return list[i].name < list[j].name
 		})
 		for _, f := range list[:len(list)-syncBackupKeep] {
 			if err := os.Remove(filepath.Join(s.backupDir, f.name)); err != nil && !os.IsNotExist(err) {
@@ -434,10 +474,13 @@ func (s *Server) syncBackups() []backupView {
 		return nil
 	}
 	sort.Slice(files, func(i, j int) bool {
-		if files[i].mod.Equal(files[j].mod) {
-			return files[i].name > files[j].name
+		if !files[i].at.Equal(files[j].at) {
+			return files[i].at.After(files[j].at)
 		}
-		return files[i].mod.After(files[j].mod)
+		if !files[i].mod.Equal(files[j].mod) {
+			return files[i].mod.After(files[j].mod)
+		}
+		return files[i].name > files[j].name
 	})
 	out := make([]backupView, 0, len(files))
 	for _, f := range files {
@@ -449,7 +492,7 @@ func (s *Server) syncBackups() []backupView {
 		view := backupView{
 			Name:   f.name,
 			Size:   humanize.Bytes(uint64(info.Size())),
-			Time:   f.mod.Format("2006-01-02 15:04"),
+			Time:   f.at.Format("2006-01-02 15:04"),
 			Device: f.device,
 			Kind:   f.kind,
 		}
@@ -468,8 +511,39 @@ func (s *Server) syncBackups() []backupView {
 
 // ---------- 设置页：令牌管理 ----------
 
+// cleanTokenName 校验令牌名称：去掉首尾空白，1-32 个字符，不含控制字符。
+func cleanTokenName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(name)
+	if n < 1 {
+		return "", userError("请给令牌起个名字。")
+	}
+	if n > maxTokenName {
+		return "", userError("令牌名字最多 32 个字符。")
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return "", userError("令牌名字不能包含控制字符。")
+		}
+	}
+	return name, nil
+}
+
 func (s *Server) handleSyncTokenCreate(w http.ResponseWriter, r *http.Request) {
-	plain, err := s.store.CreateSyncToken(r.Context())
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "提交失败", "请回到设置页重试。")
+		return
+	}
+	name, err := cleanTokenName(r.FormValue("name"))
+	if err != nil {
+		http.Redirect(w, r, "/settings?msg="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		return
+	}
+	plain, err := s.store.CreateSyncToken(r.Context(), name)
+	if errors.Is(err, store.ErrSyncTokenNameExists) {
+		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("这个名字已经被用过，请换一个。"), http.StatusSeeOther)
+		return
+	}
 	if err != nil {
 		log.Printf("生成同步令牌失败: %v", err)
 		s.renderError(w, r, http.StatusInternalServerError, "生成失败", "服务端出了点问题，请稍后重试。")
@@ -477,16 +551,32 @@ func (s *Server) handleSyncTokenCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// 明文只显示一次：放在本次请求的 context 里直接渲染设置页，
 	// 不写进重定向 URL，避免进浏览器历史、反代日志或 Referer。
-	r = r.WithContext(context.WithValue(r.Context(), syncTokenPlainKey{}, plain))
+	ctx := context.WithValue(r.Context(), syncTokenPlainKey{}, plain)
+	ctx = context.WithValue(ctx, syncTokenNameKey{}, name)
+	r = r.WithContext(ctx)
 	w.Header().Set("Cache-Control", "no-store")
 	s.handleSettings(w, r)
 }
 
-func (s *Server) handleSyncTokenRevoke(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteSyncToken(r.Context()); err != nil {
-		log.Printf("撤销同步令牌失败: %v", err)
-		s.renderError(w, r, http.StatusInternalServerError, "撤销失败", "服务端出了点问题，请稍后重试。")
+func (s *Server) handleSyncTokenDelete(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "提交失败", "请回到设置页重试。")
 		return
 	}
-	http.Redirect(w, r, "/settings?msg=sync-token-revoked", http.StatusSeeOther)
+	hash := strings.TrimSpace(r.FormValue("hash"))
+	if !tokenHashRe.MatchString(hash) {
+		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("删除信息无效，请重试。"), http.StatusSeeOther)
+		return
+	}
+	err := s.store.DeleteSyncToken(r.Context(), hash)
+	if errors.Is(err, store.ErrSyncTokenNotFound) {
+		http.Redirect(w, r, "/settings?msg="+url.QueryEscape("这把令牌已经不存在了。"), http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		log.Printf("删除同步令牌失败: %v", err)
+		s.renderError(w, r, http.StatusInternalServerError, "删除失败", "服务端出了点问题，请稍后重试。")
+		return
+	}
+	http.Redirect(w, r, "/settings?msg=sync-token-deleted", http.StatusSeeOther)
 }

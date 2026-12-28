@@ -37,8 +37,8 @@ const (
 	pendingMaxAge  = 2 * time.Hour
 
 	// 文件名一律由服务端生成，下载与确认时用白名单正则校验，不接受用户传入的路径。
-	// 下载时同时接受手动导入备份和带方向/浏览器标识的同步备份。
-	backupNameRegex = `^(1bookmarks-\d{8}-\d{4}(\d{2})?(-\d+)?|1bookmark-sync-(server|browser)-[A-Za-z0-9_-]{1,16}-\d{8}-\d{6}(-\d+)?)\.html$`
+	// 接受手动导入备份及新格式同步备份；旧格式 1bookmark-sync-* 不再放行。
+	backupNameRegex = `^(1bookmarks-\d{8}-\d{4}(\d{2})?(-\d+)?|1bookmark-server-\d{4}-\d{4}-\d{4}\(from-[A-Za-z0-9_-]{1,16}\)(-\d+)?|1bookmark-[A-Za-z0-9_-]{1,16}-\d{4}-\d{4}-\d{4}\(from-server\)(-\d+)?)\.html$`
 	pendingRegex    = `^import-\d{8}-\d{4}(-\d+)?\.html$`
 	bgNameRegex     = `^bg-\d{8}-\d{4}(-\d+)?\.(png|jpg|webp|gif)$`
 
@@ -151,7 +151,7 @@ func New(st *store.Store, dataDir string) (*Server, error) {
 	s.mux.HandleFunc("/api/sync", s.handleSync)
 	s.mux.HandleFunc("/api/sync/browser-backup", s.handleBrowserBackup)
 	s.mux.HandleFunc("POST /settings/sync-token", s.handleSyncTokenCreate)
-	s.mux.HandleFunc("POST /settings/sync-token/revoke", s.handleSyncTokenRevoke)
+	s.mux.HandleFunc("POST /settings/sync-token/delete", s.handleSyncTokenDelete)
 
 	// logo 是 122 KB 的 PNG，改版频率极低，却因为下面那条 no-cache 规则
 	// 每次进子目录都要重新验证一次 —— 用户看到的就是「logo 每次都重新刷」。

@@ -71,8 +71,10 @@ CREATE TABLE IF NOT EXISTS edit_snapshots (
   payload    TEXT    NOT NULL
 );
 
--- 扩展同步专用令牌。单用户，只留一把：hash 存库、明文只在生成时显示一次。
+-- 扩展同步专用令牌。多终端各用一把，互不干扰：hash 存库、明文只在生成时显示一次。
 CREATE TABLE IF NOT EXISTS sync_tokens (
-  token_hash TEXT PRIMARY KEY,
-  created_at INTEGER NOT NULL
+  token_hash   TEXT PRIMARY KEY,
+  name         TEXT    NOT NULL DEFAULT '默认令牌',
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER NULL
 );

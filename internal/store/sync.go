@@ -372,56 +372,99 @@ func upsertSyncLink(ctx context.Context, tx *sql.Tx, n flatNode, parentID int64,
 
 // ---------- 同步令牌 ----------
 
-// CreateSyncToken 生成并保存一把新令牌（替换旧令牌），返回明文，仅此一次可见。
-func (s *Store) CreateSyncToken(ctx context.Context) (string, error) {
+// ErrSyncTokenNotFound 表示要删除的令牌不存在（可能已被删掉）。
+var ErrSyncTokenNotFound = errors.New("store: 同步令牌不存在")
+
+// ErrSyncTokenNameExists 表示已有同名令牌。
+var ErrSyncTokenNameExists = errors.New("store: 令牌名称已存在")
+
+// SyncTokenView 是设置页展示的一把令牌。只含哈希（用作删除标识），绝不含明文。
+type SyncTokenView struct {
+	Hash       string
+	Name       string
+	CreatedAt  int64
+	LastUsedAt int64 // 毫秒；0 表示还没用过
+}
+
+// CreateSyncToken 生成并保存一把命名令牌，不影响已有令牌；明文只返回这一次。
+func (s *Store) CreateSyncToken(ctx context.Context, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("令牌名称不能为空")
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sync_tokens WHERE name = ?`, name).Scan(&exists); err != nil {
+		return "", fmt.Errorf("检查令牌名称: %w", err)
+	}
+	if exists > 0 {
+		return "", ErrSyncTokenNameExists
+	}
+
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", fmt.Errorf("生成令牌: %w", err)
 	}
 	plain := base64.RawURLEncoding.EncodeToString(buf)
-	if err := s.SetSyncTokenHash(ctx, hashToken(plain)); err != nil {
-		return "", err
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO sync_tokens(token_hash, name, created_at) VALUES(?, ?, ?)`,
+		hashToken(plain), name, time.Now().UnixMilli())
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return "", ErrSyncTokenNameExists
+		}
+		return "", fmt.Errorf("保存令牌: %w", err)
 	}
 	return plain, nil
 }
 
-// SetSyncTokenHash 存令牌哈希，先清掉旧令牌（单用户只留一把）。
-func (s *Store) SetSyncTokenHash(ctx context.Context, hash string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+// ListSyncTokens 列出全部有效令牌，新的在前。
+func (s *Store) ListSyncTokens(ctx context.Context) ([]SyncTokenView, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT token_hash, name, created_at, last_used_at FROM sync_tokens ORDER BY created_at DESC, name`)
 	if err != nil {
-		return fmt.Errorf("开启事务: %w", err)
+		return nil, fmt.Errorf("读取同步令牌: %w", err)
 	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_tokens`); err != nil {
-		return fmt.Errorf("清理旧令牌: %w", err)
+	defer rows.Close()
+	var out []SyncTokenView
+	for rows.Next() {
+		var v SyncTokenView
+		var lastUsed sql.NullInt64
+		if err := rows.Scan(&v.Hash, &v.Name, &v.CreatedAt, &lastUsed); err != nil {
+			return nil, fmt.Errorf("读取同步令牌行: %w", err)
+		}
+		v.LastUsedAt = lastUsed.Int64
+		out = append(out, v)
 	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO sync_tokens(token_hash, created_at) VALUES(?, ?)`, hash, time.Now().UnixMilli()); err != nil {
-		return fmt.Errorf("保存令牌: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交令牌: %w", err)
-	}
-	return nil
+	return out, rows.Err()
 }
 
-// VerifySyncToken 校验令牌明文是否正确。未设置令牌时一律拒绝。
+// VerifySyncToken 校验令牌明文是否正确。任意一把有效令牌都能通过；全部撤销后一律拒绝。
 func (s *Store) VerifySyncToken(ctx context.Context, plain string) (bool, error) {
 	if plain == "" {
 		return false, nil
 	}
-	var hash string
-	err := s.db.QueryRowContext(ctx, `SELECT token_hash FROM sync_tokens LIMIT 1`).Scan(&hash)
+	h := hashToken(plain)
+	var stored string
+	err := s.db.QueryRowContext(ctx, `SELECT token_hash FROM sync_tokens WHERE token_hash = ?`, h).Scan(&stored)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("读取令牌: %w", err)
 	}
-	return subtleEqual(hash, hashToken(plain)), nil
+	if !subtleEqual(stored, h) {
+		return false, nil
+	}
+	// 最近使用时间只是给设置页辨认终端用的，一分钟内最多写一次，失败也不影响同步。
+	now := time.Now().UnixMilli()
+	_, _ = s.db.ExecContext(ctx,
+		`UPDATE sync_tokens SET last_used_at = ? WHERE token_hash = ? AND (last_used_at IS NULL OR last_used_at < ?)`,
+		now, h, now-60_000)
+	return true, nil
 }
 
-// HasSyncToken 报告是否已经设置了令牌。
+// HasSyncToken 报告是否至少有一把令牌。
 func (s *Store) HasSyncToken(ctx context.Context) (bool, error) {
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sync_tokens`).Scan(&n); err != nil {
@@ -430,10 +473,26 @@ func (s *Store) HasSyncToken(ctx context.Context) (bool, error) {
 	return n > 0, nil
 }
 
-// DeleteSyncToken 撤销当前令牌。
-func (s *Store) DeleteSyncToken(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sync_tokens`); err != nil {
+// DeleteSyncToken 按 sha256 哈希撤销单独一把令牌；不存在返回 ErrSyncTokenNotFound。
+func (s *Store) DeleteSyncToken(ctx context.Context, hash string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sync_tokens WHERE token_hash = ?`, hash)
+	if err != nil {
 		return fmt.Errorf("撤销令牌: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("检查撤销结果: %w", err)
+	}
+	if n == 0 {
+		return ErrSyncTokenNotFound
+	}
+	return nil
+}
+
+// DeleteAllSyncTokens 清空全部令牌（恢复出厂设置时调用）。
+func (s *Store) DeleteAllSyncTokens(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sync_tokens`); err != nil {
+		return fmt.Errorf("清空令牌: %w", err)
 	}
 	return nil
 }

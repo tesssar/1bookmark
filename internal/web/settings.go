@@ -165,14 +165,27 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if t, err := s.store.PasswordUpdatedAt(ctx); err == nil && t > 0 {
 		data.PasswordUpdated = time.UnixMilli(t).Format("2006-01-02 15:04")
 	}
-	// 扩展同步：令牌状态、刚生成的明文（只显示一次）、备份列表。
-	if has, err := s.store.HasSyncToken(ctx); err == nil {
-		data.HasSyncToken = has
+	// 浏览器同步：全部有效令牌、刚生成的明文（只显示一次）、备份列表。
+	if tokens, err := s.store.ListSyncTokens(ctx); err == nil {
+		for _, t := range tokens {
+			v := syncTokenView{
+				Hash:    t.Hash,
+				Name:    t.Name,
+				Created: time.UnixMilli(t.CreatedAt).Format("2006-01-02 15:04"),
+			}
+			if t.LastUsedAt > 0 {
+				v.LastUsed = time.UnixMilli(t.LastUsedAt).Format("2006-01-02 15:04")
+			}
+			data.SyncTokens = append(data.SyncTokens, v)
+		}
 	}
 	// 令牌明文只由「生成令牌」请求通过 context 带进来，只在本次渲染显示；
 	// 不再从 URL query 读取，避免明文落到历史、反代日志或 Referer。
 	if plain, ok := r.Context().Value(syncTokenPlainKey{}).(string); ok {
 		data.SyncTokenPlain = plain
+	}
+	if name, ok := r.Context().Value(syncTokenNameKey{}).(string); ok {
+		data.SyncTokenName = name
 	}
 	for _, b := range s.syncBackups() {
 		if b.Kind == "browser" {
@@ -236,8 +249,8 @@ func flashText(code string) string {
 		return "角标设置已保存。"
 	case "reset-done":
 		return "已恢复出厂设置，账户回到初始的 admin / password。"
-	case "sync-token-revoked":
-		return "同步令牌已撤销，之前的扩展需要重新配置令牌。"
+	case "sync-token-deleted":
+		return "同步令牌已删除，对应终端需要重新填入新令牌。"
 	}
 	return ""
 }

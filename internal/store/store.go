@@ -72,16 +72,24 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.ensureColumn(ctx, "links", "source_ref", `ALTER TABLE links ADD COLUMN source_ref TEXT NULL`); err != nil {
 		return err
 	}
+	// 多终端同步令牌：旧表补上名称与最近使用时间，已有令牌命名为「默认令牌」。
+	if err := s.ensureColumn(ctx, "sync_tokens", "name", `ALTER TABLE sync_tokens ADD COLUMN name TEXT NOT NULL DEFAULT '默认令牌'`); err != nil {
+		return err
+	}
+	if err := s.ensureColumn(ctx, "sync_tokens", "last_used_at", `ALTER TABLE sync_tokens ADD COLUMN last_used_at INTEGER NULL`); err != nil {
+		return err
+	}
 	for _, stmt := range []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_folders_source_ref ON folders(source_ref) WHERE source_ref IS NOT NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_links_source_ref ON links(source_ref) WHERE source_ref IS NOT NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_tokens_name ON sync_tokens(name)`,
 	} {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("建立 source_ref 索引: %w", err)
+			return fmt.Errorf("建立唯一索引: %w", err)
 		}
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO meta(key, value) VALUES('schema_version', '3')
+		`INSERT INTO meta(key, value) VALUES('schema_version', '4')
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
 	if err != nil {
 		return fmt.Errorf("写入 schema_version: %w", err)

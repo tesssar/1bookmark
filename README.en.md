@@ -143,7 +143,7 @@ Two optional extensions share the same design and behavior, with a selectable **
 - Chromium-based browsers: `extension-chrome/` (Manifest V3)
 - Firefox 128+: `extension-firefox/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)
 
-1. Under `「设置 → 浏览器同步」`, click `「生成同步令牌」` (shown in plaintext once — copy it immediately). **Only one token exists at a time**; regenerating replaces the old one, so update the extension accordingly.
+1. Under `「设置 → 浏览器同步」`, give each terminal a unique name (up to 32 characters) and click `「生成同步令牌」` (shown in plaintext once — copy it into that terminal's extension immediately). **Multiple named tokens can coexist**; each terminal uses its own, and `「已有令牌」` lets you delete a single token without affecting the others. Tokens created before this upgrade are migrated as `默认令牌` with no reconfiguration needed.
 2. Install for your browser:
    - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome/` directory.
    - **Firefox**: open `about:debugging#/runtime/this-firefox`, click `「临时加载附加组件」`, and select `extension-firefox/manifest.json` (temporary load does not survive a Firefox restart; signing is required for distribution).
@@ -153,9 +153,13 @@ Two optional extensions share the same design and behavior, with a selectable **
    - **Schedule**: `「手动」` or an interval from 15 minutes to 24 hours.
 4. Click `「保存设置」`, then `「立即同步」`; if a schedule is selected, sync also runs automatically on that interval.
 
-Each direction takes a pre-change HTML backup: Browser → Server sync exports the server tree before writing to the database; Server → Browser sync has the extension upload the browser tree before aligning it (write-back only starts after the backup upload succeeds). Backups carry direction and browser tags such as `1bookmark-sync-server-Edge-Mac-20261228-103500.html` and `1bookmark-sync-browser-Firefox-Mac-20261228-103500.html`, with 5 most recent kept per side under `「历史备份」` (showing device, time, size, bookmark count and folder count). The sync token is independent of the web login password; revoking it does not affect login.
+Each direction takes a pre-change HTML backup: Browser → Server sync exports the server tree before writing to the database; Server → Browser sync has the extension upload the browser tree before aligning it (write-back only starts after the backup upload succeeds). Filenames are precise to the minute and spell out both target and source via `(from-…)`:
+- Server backup (listed under `「服务器备份」`): `1bookmark-server-2026-1228-1400(from-Firefox-Mac).html` — pre-overwrite snapshot of the server when Firefox-Mac uploaded its bookmarks at 2026-1228-1400.
+- Browser backup (listed under `「浏览器备份」`): `1bookmark-Edge-Mac-2026-1228-1400(from-server).html` — pre-overwrite snapshot of Edge-Mac when the server downloaded and replaced its bookmarks at 2026-1228-1400.
 
-> **Note**: the service keeps only one sync token, so enable sync in only one browser at a time. When switching directions, decide which side is authoritative first and restore from `「历史备份」` if needed.
+Repeated backups within the same minute get `-2`, `-3` before `.html`. Legacy `1bookmark-sync-*` second-precision backups are neither listed nor downloadable; old files on disk are not deleted automatically. Each side keeps the 5 most recent backups under `「历史备份」` (showing filename, device, time, size, bookmark count and folder count). Sync tokens are independent of the web login password; deleting one token only affects its terminal, not login.
+
+> **Note**: multiple tokens isolate credentials only — they do not prevent concurrent two-way syncs from overwriting each other. Decide which side is authoritative first and restore from `「历史备份」` if needed.
 
 Security details: the token is rendered server-side once and never passed in a URL query; the extension requests `optional_host_permissions` and asks only for the origin of your configured service address when saving, warning if the URL is a public HTTP address; on a 401 (token revoked or factory reset), the extension clears its local token and draft and prompts you to regenerate.
 

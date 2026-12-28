@@ -3,9 +3,12 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,7 +48,7 @@ func TestSyncRequiresToken(t *testing.T) {
 	}
 	// 已设置令牌但传错
 	ctx := context.Background()
-	_, _ = srv.store.CreateSyncToken(ctx)
+	_, _ = srv.store.CreateSyncToken(ctx, "测试终端")
 	rec = postSync(srv, body, "wrong")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("错误令牌状态 = %d, 期望 401", rec.Code)
@@ -55,7 +58,7 @@ func TestSyncRequiresToken(t *testing.T) {
 func TestSyncEndpointRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	srv, st, _ := newTestServer(t)
-	token, err := st.CreateSyncToken(ctx)
+	token, err := st.CreateSyncToken(ctx, "测试终端")
 	if err != nil {
 		t.Fatalf("建令牌: %v", err)
 	}
@@ -100,7 +103,9 @@ func TestSyncEndpointRoundTrip(t *testing.T) {
 
 func TestSyncTokenNotInURL(t *testing.T) {
 	srv, _, token := newTestServer(t)
-	req := httptest.NewRequest(http.MethodPost, "/settings/sync-token", nil)
+	body := strings.NewReader(url.Values{"name": {"Edge-Mac"}}.Encode())
+	req := httptest.NewRequest(http.MethodPost, "/settings/sync-token", body)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -115,6 +120,9 @@ func TestSyncTokenNotInURL(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `class="sync-token"`) {
 		t.Fatal("响应里没有令牌显示框")
+	}
+	if !strings.Contains(rec.Body.String(), "Edge-Mac") {
+		t.Fatal("响应里没有显示令牌名称")
 	}
 }
 
@@ -145,7 +153,7 @@ func TestSyncPreflight(t *testing.T) {
 func TestSyncBackupRolling(t *testing.T) {
 	ctx := context.Background()
 	srv, st, _ := newTestServer(t)
-	token, _ := st.CreateSyncToken(ctx)
+	token, _ := st.CreateSyncToken(ctx, "测试终端")
 
 	// 连续 7 次「有变更」的同步，每次改标题，应该滚动留下 5 份备份。
 	for i := 0; i < 7; i++ {
@@ -164,7 +172,7 @@ func TestSyncBackupRolling(t *testing.T) {
 func TestSyncBackupLinkCount(t *testing.T) {
 	srv, _, _ := newTestServer(t)
 	// 手工写一份含 3 条书签的 Netscape 备份，验证条数解析。
-	name := "1bookmark-sync-server-Edge-Mac-20261222-120000.html"
+	name := "1bookmark-server-2026-1228-1400(from-Edge-Mac).html"
 	html := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
 <TITLE>Bookmarks</TITLE><H1>Bookmarks</H1>
@@ -195,6 +203,7 @@ func TestCleanBrowserName(t *testing.T) {
 		"":                  "unknown",
 		"---":               "unknown",
 		"VeryLongDeviceName": "VeryLongDevi",
+		"server":             "unknown",
 	}
 	for raw, want := range cases {
 		if got := cleanBrowserName(raw); got != want {
@@ -217,7 +226,7 @@ func getSync(srv *Server, token string) *httptest.ResponseRecorder {
 func TestSyncPull(t *testing.T) {
 	ctx := context.Background()
 	srv, st, _ := newTestServer(t)
-	token, _ := st.CreateSyncToken(ctx)
+	token, _ := st.CreateSyncToken(ctx, "测试终端")
 
 	if rec := getSync(srv, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("无令牌拉取状态 = %d, 期望 401", rec.Code)
@@ -268,7 +277,7 @@ func postBrowserBackup(srv *Server, body []byte, token string) *httptest.Respons
 func TestBrowserBackupEndpoint(t *testing.T) {
 	ctx := context.Background()
 	srv, st, _ := newTestServer(t)
-	token, _ := st.CreateSyncToken(ctx)
+	token, _ := st.CreateSyncToken(ctx, "测试终端")
 
 	html := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
@@ -293,8 +302,12 @@ func TestBrowserBackupEndpoint(t *testing.T) {
 		t.Fatalf("解析响应: %v", err)
 	}
 	if !resp.OK || resp.Links != 2 || resp.Folders != 1 ||
-		!strings.HasPrefix(resp.Backup, "1bookmark-sync-browser-Firefox-Mac-") {
+		!strings.HasPrefix(resp.Backup, "1bookmark-Firefox-Mac-") ||
+		!strings.HasSuffix(resp.Backup, "(from-server).html") {
 		t.Fatalf("响应 = %+v", resp)
+	}
+	if _, _, _, ok := parseSyncBackupName(resp.Backup); !ok {
+		t.Fatalf("备份文件名不符合新规则: %q", resp.Backup)
 	}
 	if _, err := os.Stat(filepath.Join(srv.backupDir, resp.Backup)); err != nil {
 		t.Fatalf("浏览器备份文件不存在: %v", err)
@@ -314,7 +327,7 @@ func TestBrowserBackupEndpoint(t *testing.T) {
 func TestSyncBackupsSeparateRolling(t *testing.T) {
 	ctx := context.Background()
 	srv, st, _ := newTestServer(t)
-	token, _ := st.CreateSyncToken(ctx)
+	token, _ := st.CreateSyncToken(ctx, "测试终端")
 	html := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
 <TITLE>Bookmarks</TITLE><H1>Bookmarks</H1><DL><p>
@@ -348,7 +361,7 @@ func TestSyncBackupsSeparateRolling(t *testing.T) {
 func TestSyncTokenRevokedByReset(t *testing.T) {
 	ctx := context.Background()
 	_, st, _ := newTestServer(t)
-	token, _ := st.CreateSyncToken(ctx)
+	token, _ := st.CreateSyncToken(ctx, "测试终端")
 
 	// 恢复出厂设置应撤销令牌。
 	if err := st.ResetAll(ctx); err != nil {
@@ -357,5 +370,135 @@ func TestSyncTokenRevokedByReset(t *testing.T) {
 	ok, err := st.VerifySyncToken(ctx, token)
 	if err != nil || ok {
 		t.Fatalf("重置后令牌仍有效 = %v, %v", ok, err)
+	}
+}
+
+func tokenHashForTest(plain string) string {
+	sum := sha256.Sum256([]byte(plain))
+	return hex.EncodeToString(sum[:])
+}
+
+func postSettingsForm(srv *Server, session string, path string, form url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSyncTokenMultiTerminalManage(t *testing.T) {
+	ctx := context.Background()
+	srv, st, session := newTestServer(t)
+	t1, err := st.CreateSyncToken(ctx, "Edge-Mac")
+	if err != nil {
+		t.Fatalf("生成 Edge-Mac 令牌: %v", err)
+	}
+	t2, err := st.CreateSyncToken(ctx, "Firefox-Mac")
+	if err != nil {
+		t.Fatalf("生成 Firefox-Mac 令牌: %v", err)
+	}
+	if rec := getSync(srv, t1); rec.Code != http.StatusOK {
+		t.Fatalf("第一把令牌应有效, 状态 = %d", rec.Code)
+	}
+	if rec := getSync(srv, t2); rec.Code != http.StatusOK {
+		t.Fatalf("第二把令牌应有效, 状态 = %d", rec.Code)
+	}
+
+	// 设置页列出两把令牌及各自的删除标识。
+	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	page := rec.Body.String()
+	for _, want := range []string{"Edge-Mac", "Firefox-Mac", tokenHashForTest(t1), tokenHashForTest(t2)} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("设置页缺少 %q", want)
+		}
+	}
+
+	// 删除第一把：只影响第一把。
+	rec = postSettingsForm(srv, session, "/settings/sync-token/delete", url.Values{"hash": {tokenHashForTest(t1)}})
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "sync-token-deleted") {
+		t.Fatalf("删除状态 = %d, Location = %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := getSync(srv, t1); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("已删令牌应返回 401, 实际 = %d", rec.Code)
+	}
+	if rec := getSync(srv, t2); rec.Code != http.StatusOK {
+		t.Fatalf("另一把令牌应仍有效, 实际 = %d", rec.Code)
+	}
+
+	// 重复删除、空名字、重名都要被挡住。
+	rec = postSettingsForm(srv, session, "/settings/sync-token/delete", url.Values{"hash": {tokenHashForTest(t1)}})
+	if !strings.Contains(rec.Header().Get("Location"), url.QueryEscape("这把令牌已经不存在了")) {
+		t.Fatalf("重复删除提示不对: %q", rec.Header().Get("Location"))
+	}
+	rec = postSettingsForm(srv, session, "/settings/sync-token", url.Values{"name": {"  "}})
+	if !strings.Contains(rec.Header().Get("Location"), url.QueryEscape("请给令牌起个名字")) {
+		t.Fatalf("空名称提示不对: %q", rec.Header().Get("Location"))
+	}
+	rec = postSettingsForm(srv, session, "/settings/sync-token", url.Values{"name": {"Firefox-Mac"}})
+	if !strings.Contains(rec.Header().Get("Location"), url.QueryEscape("这个名字已经被用过")) {
+		t.Fatalf("重名提示不对: %q", rec.Header().Get("Location"))
+	}
+}
+
+func TestSyncBackupNamingAndOldFormatRejected(t *testing.T) {
+	// 用户指定的两种命名示例。
+	kind, device, stamp, ok := parseSyncBackupName("1bookmark-Edge-Mac-2026-1228-1400(from-server).html")
+	if !ok || kind != "browser" || device != "Edge-Mac" || stamp != "2026-1228-1400" {
+		t.Fatalf("浏览器备份解析 = %q %q %q %v", kind, device, stamp, ok)
+	}
+	kind, device, stamp, ok = parseSyncBackupName("1bookmark-server-2026-1228-1400(from-Firefox-Mac).html")
+	if !ok || kind != "server" || device != "Firefox-Mac" || stamp != "2026-1228-1400" {
+		t.Fatalf("服务器备份解析 = %q %q %q %v", kind, device, stamp, ok)
+	}
+	if _, _, _, ok := parseSyncBackupName("1bookmark-server-2026-1228-1400(from-Firefox-Mac)-2.html"); !ok {
+		t.Fatal("同分钟冲突后缀 -2 应可解析")
+	}
+	old := "1bookmark-sync-server-Edge-Mac-20261228-140000.html"
+	if _, _, _, ok := parseSyncBackupName(old); ok {
+		t.Fatal("旧格式不应被识别")
+	}
+	if backupNameRe.MatchString(old) {
+		t.Fatal("旧格式不应允许下载")
+	}
+
+	srv, st, session := newTestServer(t)
+	token, _ := st.CreateSyncToken(ctx, "Firefox-Mac")
+	roots := []*store.SyncNode{{Ref: "l1", Title: "A", URL: "https://a.example"}}
+	rec := postSync(srv, syncBody(t, roots), token)
+	var resp syncResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+	if kind, device, stamp, ok := parseSyncBackupName(resp.Backup); !ok || kind != "server" ||
+		device != "Firefox-Mac" || !strings.HasPrefix(stamp, "2026-") {
+		t.Fatalf("服务器备份文件名不符规则: %q", resp.Backup)
+	}
+	if !backupNameRe.MatchString(resp.Backup) {
+		t.Fatalf("新备份应允许下载: %q", resp.Backup)
+	}
+
+	// 目录里放一份旧格式文件：不显示、不允许下载，但磁盘文件不被动。
+	if err := os.MkdirAll(srv.backupDir, 0o750); err != nil {
+		t.Fatalf("建备份目录: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(srv.backupDir, old), []byte("<html></html>"), 0o640); err != nil {
+		t.Fatalf("写旧备份: %v", err)
+	}
+	for _, b := range srv.syncBackups() {
+		if b.Name == old {
+			t.Fatal("旧格式备份不应出现在设置页")
+		}
+	}
+	dl := httptest.NewRequest(http.MethodGet, "/backup/"+old, nil)
+	dl.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+	dlRec := httptest.NewRecorder()
+	srv.ServeHTTP(dlRec, dl)
+	if dlRec.Code != http.StatusNotFound {
+		t.Fatalf("旧格式下载状态 = %d, 期望 404", dlRec.Code)
+	}
+	if _, err := os.Stat(filepath.Join(srv.backupDir, old)); err != nil {
+		t.Fatal("旧格式磁盘文件不应被自动删除")
 	}
 }

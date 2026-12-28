@@ -95,9 +95,10 @@ type pageData struct {
 	// 顶栏的编辑按钮（进入编辑模式）。只在图标墙上出现。
 	ShowEdit bool
 
-	// 扩展同步
-	HasSyncToken   bool
+	// 浏览器同步
+	SyncTokens     []syncTokenView
 	SyncTokenPlain string // 刚生成时显示一次的令牌明文
+	SyncTokenName  string // 刚生成的令牌名称
 	ServerBackups  []backupView
 	BrowserBackups []backupView
 

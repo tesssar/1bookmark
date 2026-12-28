@@ -201,15 +201,15 @@ func TestSyncTokenLifecycle(t *testing.T) {
 		t.Fatalf("无令牌时校验 = %v, %v", ok, err)
 	}
 
-	plain, err := s.CreateSyncToken(ctx)
-	if err != nil || plain == "" {
-		t.Fatalf("CreateSyncToken: %q, %v", plain, err)
+	plain1, err := s.CreateSyncToken(ctx, "Edge-Mac")
+	if err != nil || plain1 == "" {
+		t.Fatalf("CreateSyncToken: %q, %v", plain1, err)
 	}
 	has, _ = s.HasSyncToken(ctx)
 	if !has {
 		t.Fatal("生成后 HasSyncToken 应为 true")
 	}
-	ok, err = s.VerifySyncToken(ctx, plain)
+	ok, err = s.VerifySyncToken(ctx, plain1)
 	if err != nil || !ok {
 		t.Fatalf("正确令牌校验 = %v, %v", ok, err)
 	}
@@ -218,25 +218,52 @@ func TestSyncTokenLifecycle(t *testing.T) {
 		t.Fatalf("错误令牌校验 = %v, %v", ok, err)
 	}
 
-	// 重新生成：旧令牌失效。
-	plain2, err := s.CreateSyncToken(ctx)
+	// 第二把令牌：第一把依然有效，重名被拒绝。
+	plain2, err := s.CreateSyncToken(ctx, "Firefox-Mac")
 	if err != nil {
-		t.Fatalf("重新生成: %v", err)
+		t.Fatalf("生成第二把令牌: %v", err)
 	}
-	ok, _ = s.VerifySyncToken(ctx, plain)
-	if ok {
-		t.Fatal("旧令牌应失效")
+	if _, err := s.CreateSyncToken(ctx, "Edge-Mac"); err != ErrSyncTokenNameExists {
+		t.Fatalf("重名错误 = %v, 期望 ErrSyncTokenNameExists", err)
+	}
+	ok, _ = s.VerifySyncToken(ctx, plain1)
+	if !ok {
+		t.Fatal("生成新令牌不应让旧令牌失效")
 	}
 	ok, _ = s.VerifySyncToken(ctx, plain2)
 	if !ok {
-		t.Fatal("新令牌应有效")
+		t.Fatal("第二把令牌应有效")
+	}
+	list, err := s.ListSyncTokens(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("ListSyncTokens = %+v, %v, 期望 2 把", list, err)
+	}
+	if list[0].Name != "Firefox-Mac" || list[0].Hash != hashToken(plain2) ||
+		list[0].LastUsedAt == 0 || list[1].Name != "Edge-Mac" {
+		t.Fatalf("令牌列表明细不对: %+v", list)
 	}
 
-	if err := s.DeleteSyncToken(ctx); err != nil {
-		t.Fatalf("撤销令牌: %v", err)
+	// 只删第一把：第二把不受影响。
+	if err := s.DeleteSyncToken(ctx, hashToken(plain1)); err != nil {
+		t.Fatalf("删除单把令牌: %v", err)
+	}
+	if err := s.DeleteSyncToken(ctx, hashToken(plain1)); err != ErrSyncTokenNotFound {
+		t.Fatalf("重复删除错误 = %v, 期望 ErrSyncTokenNotFound", err)
+	}
+	ok, _ = s.VerifySyncToken(ctx, plain1)
+	if ok {
+		t.Fatal("已删除令牌应失效")
+	}
+	ok, _ = s.VerifySyncToken(ctx, plain2)
+	if !ok {
+		t.Fatal("其余令牌应继续有效")
+	}
+
+	if err := s.DeleteAllSyncTokens(ctx); err != nil {
+		t.Fatalf("清空令牌: %v", err)
 	}
 	has, _ = s.HasSyncToken(ctx)
 	if has {
-		t.Fatal("撤销后 HasSyncToken 应为 false")
+		t.Fatal("清空后 HasSyncToken 应为 false")
 	}
 }

@@ -947,7 +947,10 @@ button:disabled:active { transform: none; opacity: 0.4; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
 
-/* 浏览器同步：令牌明文只读框 + 撤销按钮 */
+/* 浏览器同步：令牌明文只读框 + 多令牌逐条删除 */
+.token-list .row { flex-wrap: wrap; }
+.token-list .row-main { min-width: 0; }
+.token-list .actions { margin-top: 0; }
 .sync-token {
   width: 100%;
   box-sizing: border-box;

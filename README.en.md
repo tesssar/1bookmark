@@ -154,8 +154,8 @@ Two optional extensions share the same design and behavior, with a selectable **
 4. Click `「保存设置」`, then `「立即同步」`; if a schedule is selected, sync also runs automatically on that interval.
 
 Each direction takes a pre-change HTML backup: Browser → Server sync exports the server tree before writing to the database; Server → Browser sync has the extension upload the browser tree before aligning it (write-back only starts after the backup upload succeeds). Filenames are precise to the minute and spell out both target and source via `(from-…)`:
-- Server backup (listed under `「服务器备份」`): `1bookmark-server-2026-1228-1400(from-Firefox-Mac).html` — pre-overwrite snapshot of the server when Firefox-Mac uploaded its bookmarks at 2026-1228-1400.
-- Browser backup (listed under `「浏览器备份」`): `1bookmark-Edge-Mac-2026-1228-1400(from-server).html` — pre-overwrite snapshot of Edge-Mac when the server downloaded and replaced its bookmarks at 2026-1228-1400.
+- Server backup: `1bookmark-server-2026-1228-1400(from-Firefox-Mac).html` — snapshot of the server before Firefox-Mac uploaded its bookmarks at 2026-1228-1400.
+- Browser backup: `1bookmark-Edge-Mac-2026-1228-1400(from-server).html` — snapshot of the Edge-Mac browser before the server downloaded and replaced its bookmarks at 2026-1228-1400.
 
 Repeated backups within the same minute get `-2`, `-3` before `.html`. Legacy `1bookmark-sync-*` second-precision backups are neither listed nor downloadable; old files on disk are not deleted automatically. Each side keeps the 5 most recent backups under `「历史备份」` (showing filename, device, time, size, bookmark count and folder count). Sync tokens are independent of the web login password; deleting one token only affects its terminal, not login.
 

@@ -50,7 +50,7 @@ const (
 	metaAppearance  = "appearance_mode"
 	metaFolderBadge = "folder_badge"
 	metaLastImport  = "last_import"
-	defaultSkipNames = "收藏夹栏,其他收藏夹,其它收藏夹,个人收藏,书签栏"
+	defaultSkipNames = "收藏夹栏,其他收藏夹,其它收藏夹,个人收藏,书签栏,书签菜单,其他书签,移动设备上的书签,书签工具栏"
 	defaultPreset    = "dusk"
 
 	// rootName 是左上角根层级的名字。

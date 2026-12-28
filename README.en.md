@@ -130,7 +130,7 @@ Public paths are only `/login`, `/static/`, `/background/` and `/api/sync` (the 
 - Non-empty database: a confirmation page shows both bookmark and folder counts and generates a backup named `1bookmarks-YYYYMMDD-HHMM.html` in the data directory's `backups/` (downloadable from the page).
 - Overwrite proceeds only after the backup is confirmed on disk; if backup creation fails, the import is aborted and existing data is untouched.
 - Overwrite uses soft deletion: old rows remain as tombstones for later sync and troubleshooting.
-- **`「忽略顶层文件夹」`**: configurable on the settings page (default `收藏夹栏,其他收藏夹,其它收藏夹,个人收藏,书签栏`). Top-level folders whose names match the list are unwrapped on import and sync, so their contents move to the root. Edge exports wrap bookmarks in `「收藏夹栏」` and often end with `「其他收藏夹」`. Separators accept English/Chinese commas, enumeration commas (`、`), semicolons and newlines; up to 20 entries, each at most 60 characters.
+- **`「忽略顶层文件夹」`**: configurable on the settings page (default `收藏夹栏,其他收藏夹,其它收藏夹,个人收藏,书签栏,书签菜单,其他书签,移动设备上的书签,书签工具栏`). Top-level folders whose names match the list are unwrapped on import and sync, so their contents move to the root. Edge exports wrap bookmarks in `「收藏夹栏」` and often end with `「其他收藏夹」`; Firefox uses `「书签菜单」`, `「书签工具栏」`, `「其他书签」` and `「移动设备上的书签」` as fixed root folders. Separators accept English/Chinese commas, enumeration commas (`、`), semicolons and newlines; up to 20 entries, each at most 60 characters.
 - Export (`「设置 → 导入和导出 → 导出书签」`) downloads the current tree as Netscape HTML without writing to disk. It re-wraps the tree in the **first name** from the ignore list so an export/import round-trip keeps the same hierarchy.
 
 ## Browser Sync (Browser Extensions)

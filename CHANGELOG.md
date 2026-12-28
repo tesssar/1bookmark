@@ -3,7 +3,7 @@
 本文件记录 1bookmark 的版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号与 git 标签、镜像标签一一对应。
 
-## [未发布]
+## v0.0.8 — 2026-12-28
 
 ### 新增
 
@@ -15,6 +15,7 @@
 ### 变更
 
 - Chrome 内核扩展目录由 `extension/` 重命名为 `extension-chrome/`，与 `extension-firefox/` 对齐；README（中/英）引用同步更新。
+- 「忽略顶层文件夹」默认名单与设置页提示补充 Firefox 固定外壳名：`书签菜单,其他书签,移动设备上的书签,书签工具栏`，使 Firefox 导入和扩展同步不再多出一层外壳。
 
 ## v0.0.7 — 2026-12-22
 

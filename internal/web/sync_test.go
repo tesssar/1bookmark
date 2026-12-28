@@ -164,7 +164,7 @@ func TestSyncBackupRolling(t *testing.T) {
 func TestSyncBackupLinkCount(t *testing.T) {
 	srv, _, _ := newTestServer(t)
 	// 手工写一份含 3 条书签的 Netscape 备份，验证条数解析。
-	name := "1bookmarks-sync-20261222-120000.html"
+	name := "1bookmark-sync-server-Edge-Mac-20261222-120000.html"
 	html := `<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
 <TITLE>Bookmarks</TITLE><H1>Bookmarks</H1>
@@ -187,7 +187,7 @@ func TestSyncBackupLinkCount(t *testing.T) {
 	}
 }
 
-func TestCleanDeviceName(t *testing.T) {
+func TestCleanBrowserName(t *testing.T) {
 	cases := map[string]string{
 		"Edge-Mac":          "Edge-Mac",
 		" 工作本 FF ":          "FF",
@@ -197,8 +197,8 @@ func TestCleanDeviceName(t *testing.T) {
 		"VeryLongDeviceName": "VeryLongDevi",
 	}
 	for raw, want := range cases {
-		if got := cleanDeviceName(raw); got != want {
-			t.Errorf("cleanDeviceName(%q) = %q, 期望 %q", raw, got, want)
+		if got := cleanBrowserName(raw); got != want {
+			t.Errorf("cleanBrowserName(%q) = %q, 期望 %q", raw, got, want)
 		}
 	}
 }
@@ -253,8 +253,8 @@ func TestSyncPull(t *testing.T) {
 	}
 }
 
-func postClientBackup(srv *Server, body []byte, token string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/api/sync/client-backup", bytes.NewReader(body))
+func postBrowserBackup(srv *Server, body []byte, token string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/sync/browser-backup", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", "moz-extension://test-extension-id")
 	if token != "" {
@@ -265,7 +265,7 @@ func postClientBackup(srv *Server, body []byte, token string) *httptest.Response
 	return rec
 }
 
-func TestClientBackupEndpoint(t *testing.T) {
+func TestBrowserBackupEndpoint(t *testing.T) {
 	ctx := context.Background()
 	srv, st, _ := newTestServer(t)
 	token, _ := st.CreateSyncToken(ctx)
@@ -279,34 +279,34 @@ func TestClientBackupEndpoint(t *testing.T) {
 <DT><A HREF="https://b.example">B</A>
 </DL><p>
 </DL><p>`
-	body, _ := json.Marshal(clientBackupRequest{Device: "Firefox-Mac", HTML: html})
+	body, _ := json.Marshal(browserBackupRequest{Device: "Firefox-Mac", HTML: html})
 
-	if rec := postClientBackup(srv, body, ""); rec.Code != http.StatusUnauthorized {
+	if rec := postBrowserBackup(srv, body, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("无令牌上传状态 = %d, 期望 401", rec.Code)
 	}
-	rec := postClientBackup(srv, body, token)
+	rec := postBrowserBackup(srv, body, token)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("上传状态 = %d, body=%s", rec.Code, rec.Body.String())
 	}
-	var resp clientBackupResponse
+	var resp browserBackupResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("解析响应: %v", err)
 	}
 	if !resp.OK || resp.Links != 2 || resp.Folders != 1 ||
-		!strings.HasPrefix(resp.Backup, "1bmsync-cli-Firefox-Mac-") {
+		!strings.HasPrefix(resp.Backup, "1bookmark-sync-browser-Firefox-Mac-") {
 		t.Fatalf("响应 = %+v", resp)
 	}
 	if _, err := os.Stat(filepath.Join(srv.backupDir, resp.Backup)); err != nil {
-		t.Fatalf("客户端备份文件不存在: %v", err)
+		t.Fatalf("浏览器备份文件不存在: %v", err)
 	}
 	views := srv.syncBackups()
-	if len(views) != 1 || views[0].Kind != "cli" || views[0].Device != "Firefox-Mac" ||
+	if len(views) != 1 || views[0].Kind != "browser" || views[0].Device != "Firefox-Mac" ||
 		views[0].Links != 2 || views[0].Folders != 1 {
 		t.Fatalf("备份列表 = %+v", views)
 	}
 	// 非法 HTML 必须拒绝，避免写进垃圾备份
-	bad, _ := json.Marshal(clientBackupRequest{Device: "Edge-Mac", HTML: "<html>not bookmarks</html>"})
-	if rec := postClientBackup(srv, bad, token); rec.Code != http.StatusBadRequest {
+	bad, _ := json.Marshal(browserBackupRequest{Device: "Edge-Mac", HTML: "<html>not bookmarks</html>"})
+	if rec := postBrowserBackup(srv, bad, token); rec.Code != http.StatusBadRequest {
 		t.Fatalf("非法 HTML 状态 = %d, 期望 400", rec.Code)
 	}
 }
@@ -320,28 +320,28 @@ func TestSyncBackupsSeparateRolling(t *testing.T) {
 <TITLE>Bookmarks</TITLE><H1>Bookmarks</H1><DL><p>
 <DT><A HREF="https://a.example">A</A>
 </DL><p>`
-	body, _ := json.Marshal(clientBackupRequest{Device: "Edge-Mac", HTML: html})
+	body, _ := json.Marshal(browserBackupRequest{Device: "Edge-Mac", HTML: html})
 
-	// 交替写 7 次服务器备份与 7 次客户端备份，两栏各自应留下 5 份。
+	// 交替写 7 次服务器备份与 7 次浏览器备份，两栏各自应留下 5 份。
 	for i := 0; i < 7; i++ {
 		roots := []*store.SyncNode{{Ref: "l1", Title: "标题" + string(rune('A'+i)), URL: "https://a.example"}}
 		if rec := postSync(srv, syncBody(t, roots), token); rec.Code != http.StatusOK {
 			t.Fatalf("第 %d 次同步状态 = %d", i, rec.Code)
 		}
-		if rec := postClientBackup(srv, body, token); rec.Code != http.StatusOK {
-			t.Fatalf("第 %d 次客户端备份状态 = %d", i, rec.Code)
+		if rec := postBrowserBackup(srv, body, token); rec.Code != http.StatusOK {
+			t.Fatalf("第 %d 次浏览器备份状态 = %d", i, rec.Code)
 		}
 	}
-	srvN, cliN := 0, 0
+	srvN, brN := 0, 0
 	for _, b := range srv.syncBackups() {
-		if b.Kind == "cli" {
-			cliN++
+		if b.Kind == "browser" {
+			brN++
 		} else {
 			srvN++
 		}
 	}
-	if srvN != 5 || cliN != 5 {
-		t.Fatalf("服务器备份 = %d, 客户端备份 = %d, 期望各 5", srvN, cliN)
+	if srvN != 5 || brN != 5 {
+		t.Fatalf("服务器备份 = %d, 浏览器备份 = %d, 期望各 5", srvN, brN)
 	}
 }
 

@@ -8,25 +8,18 @@ async function load() {
       serverUrl: "",
       token: "",
       interval: 60,
-      direction: "c2s",
-      deviceName: "",
-      autoSync: true, // 旧配置兼容字段
+      direction: "b2s",
+      browserName: "",
     }),
     browser.storage.local.get("draft"),
   ]);
-  // 旧配置只有「同步方式」auto/manual：迁移为 direction=c2s + interval（0 = 手动）。
-  if (!stored.scheduleV2) {
-    if (stored.mode === "manual" || stored.autoSync === false) stored.interval = 0;
-    else if (!(stored.interval > 0)) stored.interval = 60;
-    await browser.storage.local.set({ interval: stored.interval, scheduleV2: true });
-  }
   // 草稿优先：popup 点外部就会关闭，未点保存的输入靠草稿恢复，避免下次打开被已存配置覆盖。
   const cfg = Object.assign({}, stored, draft || {});
   $("serverUrl").value = cfg.serverUrl;
   $("token").value = cfg.token;
-  $("direction").value = cfg.direction === "s2c" ? "s2c" : "c2s";
+  $("direction").value = cfg.direction === "s2b" ? "s2b" : "b2s";
   $("interval").value = String(Number(cfg.interval) || 0);
-  $("deviceName").value = cfg.deviceName || "";
+  $("browserName").value = cfg.browserName || "";
   applyHttpWarning(cfg.serverUrl);
   await renderStatus();
 }
@@ -76,19 +69,19 @@ function escapeHtml(s) {
 
 function formatStatus(s) {
   const when = new Date(s.at || Date.now()).toLocaleString("zh-CN", { hour12: false });
-  const dir = s.direction === "s2c" ? "服务器到客户端" : "客户端到服务器";
+  const dir = s.direction === "s2b" ? "服务器→浏览器同步" : "浏览器→服务器同步";
   const trigger = s.reason === "alarm" ? "定时" : "手动";
-  const head = `<div class="t">${when} · ${dir} · ${trigger}同步</div>`;
-  if (s.direction === "s2c") {
+  const head = `<div class="t">${when} · ${dir} · ${trigger}</div>`;
+  if (s.direction === "s2b") {
     return head + `新增 ${s.created || 0} · 更新 ${s.updated || 0} · 删除 ${s.deleted || 0}` +
-      (s.backup ? `<div class="t">已上传客户端备份 ${escapeHtml(s.backup)}</div>` : "<div class=\"t\">未生成备份</div>");
+      (s.backup ? `<div class="t">已上传浏览器备份 ${escapeHtml(s.backup)}</div>` : "<div class=\"t\">未生成备份</div>");
   }
   return head + `新增 ${s.created || 0} · 更新 ${s.updated || 0} · 删除 ${s.deleted || 0}` +
     (s.backup ? `<div class="t">已生成服务器备份 ${escapeHtml(s.backup)}</div>` : "<div class=\"t\">无变更，未生成备份</div>");
 }
 
 // 草稿：输入即写 storage，popup 被关掉重开后还能恢复未保存的内容。
-const draftFields = ["serverUrl", "token", "direction", "interval", "deviceName"];
+const draftFields = ["serverUrl", "token", "direction", "interval", "browserName"];
 function saveDraft() {
   const draft = {};
   for (const id of draftFields) draft[id] = $(id).value;
@@ -101,16 +94,14 @@ for (const id of draftFields) {
 
 async function save() {
   const interval = Number($("interval").value) || 0;
-  const deviceName = $("deviceName").value.trim()
+  const browserName = $("browserName").value.trim()
     .replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "").slice(0, 16);
   const cfg = {
     serverUrl: $("serverUrl").value.trim().replace(/\/+$/, ""),
     token: $("token").value.trim(),
-    direction: $("direction").value === "s2c" ? "s2c" : "c2s",
+    direction: $("direction").value === "s2b" ? "s2b" : "b2s",
     interval,
-    deviceName,
-    // 旧字段留着兼容更早的后台代码。
-    autoSync: interval > 0,
+    browserName,
   };
 
   // 只申请当前服务地址的访问权限，不再一上来就要 <all_urls>。

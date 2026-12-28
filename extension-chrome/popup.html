@@ -63,6 +63,10 @@
   <h1>1bookmark 同步</h1>
   <p class="sub">在 Chrome 内核浏览器与 1bookmark 服务之间按方向同步书签。</p>
 
+  <label for="browserName">为此浏览器起个名字</label>
+  <input type="text" id="browserName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="留空自动识别，如 Edge-Mac">
+  <p class="note">用于在历史备份里区分这个浏览器，限 16 个字母、数字、下划线或短横线。</p>
+
   <label for="serverUrl">服务地址</label>
   <input type="text" id="serverUrl" placeholder="http://192.168.1.1:18081">
   <p id="httpWarn" class="warn" hidden>公网 HTTP 会明文传输同步令牌，建议改用 HTTPS。</p>
@@ -72,8 +76,8 @@
 
   <label for="direction">同步方向</label>
   <select id="direction">
-    <option value="c2s">客户端到服务器</option>
-    <option value="s2c">服务器到客户端</option>
+    <option value="b2s">浏览器→服务器同步</option>
+    <option value="s2b">服务器→浏览器同步</option>
   </select>
 
   <label for="interval">同步时间</label>
@@ -87,11 +91,7 @@
     <option value="1440">每 24 小时</option>
   </select>
 
-  <label for="deviceName">客户端名称</label>
-  <input type="text" id="deviceName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="留空自动识别，如 Edge-Mac">
-  <p class="note">用于在历史备份里区分客户端，限 16 个字母、数字、下划线或短横线。</p>
-
-  <p class="note">「服务器到客户端」会按服务端书签差量更新浏览器（以服务端为准），写回前会自动上传一份客户端备份供还原。</p>
+  <p class="note">「服务器→浏览器同步」会按服务端书签差量更新浏览器（以服务端为准），写回前会自动上传一份浏览器备份供还原。</p>
 
   <button id="save">保存设置</button>
   <div class="saved" id="saved"></div>

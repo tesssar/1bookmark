@@ -121,7 +121,7 @@
 
   <section class="card glass">
     <h2>浏览器同步</h2>
-    <p class="hint">用浏览器扩展在客户端与本服务之间同步书签，可在扩展里选择「客户端到服务器」或「服务器到客户端」。扩展需要一把专用令牌，和网页登录密码相互独立。</p>
+    <p class="hint">用浏览器扩展在浏览器与本服务之间同步书签，可在扩展里选择「浏览器→服务器同步」或「服务器→浏览器同步」。扩展需要一把专用令牌，和网页登录密码相互独立。</p>
 
     {{if .SyncTokenPlain}}
     <p class="warn">下面是新生成的令牌，<strong>只显示这一次</strong>。请立刻复制到扩展里，离开本页就再也看不到了。</p>
@@ -142,7 +142,7 @@
     {{end}}
 
     <h3>历史备份</h3>
-    <p class="hint">C→S 同步会先留一份服务器改动前的备份，S→C 同步会先由扩展上传一份浏览器改动前的备份；两栏各自保留最近 5 份，可下载还原。</p>
+    <p class="hint">浏览器→服务器同步会先留一份服务器改动前的备份，服务器→浏览器同步会先由扩展上传一份浏览器改动前的备份；两栏各自保留最近 5 份，可下载还原。</p>
     <div class="backup-cols">
       <div class="backup-col">
         <h4>服务器备份</h4>
@@ -160,10 +160,10 @@
         {{end}}
       </div>
       <div class="backup-col">
-        <h4>客户端备份</h4>
-        {{if .ClientBackups}}
+        <h4>浏览器备份</h4>
+        {{if .BrowserBackups}}
         <div class="rows">
-          {{range .ClientBackups}}
+          {{range .BrowserBackups}}
           <a class="row" href="/backup/{{.Name}}">
             <span class="row-main">{{.Time}}<small>{{.Device}} · {{.Size}} · {{.Links}} 条书签 · {{.Folders}} 个文件夹</small></span>
             <span class="chev">&#8595;</span>
@@ -171,7 +171,7 @@
           {{end}}
         </div>
         {{else}}
-        <p class="hint">还没有客户端备份。</p>
+        <p class="hint">还没有浏览器备份。</p>
         {{end}}
       </div>
     </div>

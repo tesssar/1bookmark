@@ -59,10 +59,6 @@ backups/
 /favicons/
 favicon-cache/
 
-# 本地验证用的书签样本（可能含私人书签）
-/testdata/*.html
-!/testdata/README.md
-
 # 任何本地覆盖配置与凭证
 .env.*
 *.local

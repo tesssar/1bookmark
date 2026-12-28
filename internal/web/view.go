@@ -99,7 +99,7 @@ type pageData struct {
 	HasSyncToken   bool
 	SyncTokenPlain string // 刚生成时显示一次的令牌明文
 	ServerBackups  []backupView
-	ClientBackups  []backupView
+	BrowserBackups []backupView
 
 	// 恢复出厂设置确认页
 	BackupCount int

@@ -22,26 +22,23 @@ import (
 	"github.com/tesssar/1bookmark/internal/store"
 )
 
-// 本文件实现扩展 ↔ 服务的双向同步 HTTP 端点，以及设置页里的令牌与备份管理。
+// 本文件实现浏览器扩展 ↔ 服务的两个单向同步 HTTP 端点，以及设置页里的令牌与备份管理。
 //
 // 两个方向各有自己的「变更前」备份：
-//   - 客户端 → 服务器：服务端在写库前导出整树，落一份服务器备份；
-//   - 服务器 → 客户端：扩展在写回浏览器前导出当前书签，上传为客户端备份。
+//   - 浏览器→服务器同步：服务端在写库前导出整树，落一份服务器备份；
+//   - 服务器→浏览器同步：扩展在写回浏览器前导出当前书签，上传为浏览器备份。
 // 备份按方向分别滚存，互不冲掉。
 
 const (
-	// 每个方向各自保留 5 份同步备份，和手动导入备份区分开。
 	syncBackupKeep    = 5
-	serverBackupBase  = "1bmsync-srv-"
-	clientBackupBase  = "1bmsync-cli-"
-	syncBackupRegex   = `^1bookmarks-sync-\d{8}-\d{6}(-\d+)?\.html$`
-	syncBackupV2Regex = `^1bmsync-(srv|cli)-([A-Za-z0-9_-]{1,16})-\d{8}-\d{6}(-\d+)?\.html$`
+	serverBackupBase  = "1bookmark-sync-server-"
+	browserBackupBase = "1bookmark-sync-browser-"
+	syncBackupRegex   = `^1bookmark-sync-(server|browser)-([A-Za-z0-9_-]{1,16})-\d{8}-\d{6}(-\d+)?\.html$`
 )
 
 var (
 	syncBackupRe   = regexp.MustCompile(syncBackupRegex)
-	syncBackupV2Re = regexp.MustCompile(syncBackupV2Regex)
-	deviceCleanRe  = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+	browserCleanRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 )
 
 // syncTokenPlainKey 在「生成令牌」POST 与设置页渲染之间一次性传递明文令牌。
@@ -53,8 +50,8 @@ type backupView struct {
 	Name    string
 	Size    string
 	Time    string
-	Device  string // 设备标识，旧版备份显示「旧版」
-	Kind    string // srv = 服务器备份，cli = 客户端备份
+	Device  string // 浏览器标识
+	Kind    string // server = 服务器备份，browser = 浏览器备份
 	Links   int    // 备份里的书签条数（不含文件夹）
 	Folders int    // 备份里的文件夹数
 }
@@ -82,13 +79,13 @@ type syncPullResponse struct {
 	Tree []*syncPullNode `json:"tree"`
 }
 
-// clientBackupRequest 是 POST /api/sync/client-backup 的请求体。
-type clientBackupRequest struct {
+// browserBackupRequest 是 POST /api/sync/browser-backup 的请求体。
+type browserBackupRequest struct {
 	Device string `json:"device,omitempty"`
 	HTML   string `json:"html"`
 }
 
-// syncResponse 是同步成功后的响应体。
+// syncResponse 是浏览器→服务器同步成功后的响应体。
 type syncResponse struct {
 	OK      bool   `json:"ok"`
 	Created int    `json:"created"`
@@ -97,8 +94,8 @@ type syncResponse struct {
 	Backup  string `json:"backup,omitempty"`
 }
 
-// clientBackupResponse 是客户端备份上传成功后的响应体。
-type clientBackupResponse struct {
+// browserBackupResponse 是浏览器备份上传成功后的响应体。
+type browserBackupResponse struct {
 	OK      bool   `json:"ok"`
 	Backup  string `json:"backup"`
 	Links   int    `json:"links"`
@@ -126,7 +123,7 @@ func (s *Server) verifySyncToken(w http.ResponseWriter, r *http.Request) (string
 	return plain, true
 }
 
-// handleSync 按方法分派：GET 拉取服务端树（S→C），POST 接收浏览器树（C→S）。
+// handleSync 按方法分派：GET 拉取服务端树（服务器→浏览器同步），POST 接收浏览器树（浏览器→服务器同步）。
 // 认证走 Bearer 同步令牌，所以这个路径在 publicPath 里放行，由本文件自己校验。
 // CORS 只回显浏览器扩展的 origin，避免任意网页带着偷来的令牌调用。
 func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
@@ -146,10 +143,10 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleSyncPull 返回服务端整棵书签树，供服务器 → 客户端方向按 ref 差量写回浏览器。
-// 每个节点带上 source_ref，扩展据此定位同名浏览器节点只更新有差异的部分；
+// handleSyncPull 返回服务端整棵书签树，供服务器→浏览器同步按 ref 差量写回浏览器。
+// 每个节点带上 source_ref，扩展据此定位对应浏览器节点只更新有差异的部分；
 // 这里不套 skipNames 外壳：扩展会把根层内容直接挂到浏览器的固定外壳下，
-// 下一轮 C→S 推送再拆掉外壳，来回布局保持一致。
+// 下一轮浏览器→服务器同步推送再拆掉外壳，来回布局保持一致。
 func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.verifySyncToken(w, r); !ok {
 		return
@@ -182,7 +179,7 @@ func toSyncPullNode(n *store.TreeNode) *syncPullNode {
 	return out
 }
 
-// handleSyncPush 处理扩展推送的书签树（客户端 → 服务器）。
+// handleSyncPush 处理扩展推送的书签树（浏览器→服务器同步）。
 func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.verifySyncToken(w, r); !ok {
 		return
@@ -221,7 +218,7 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 	if st.Changed {
 		var buf bytes.Buffer
 		if err := bookmarks.Write(&buf, preTree); err == nil {
-			name, err := s.writeSyncBackup(r.Context(), buf.Bytes(), "srv", req.Device)
+			name, err := s.writeSyncBackup(r.Context(), buf.Bytes(), "server", req.Device)
 			if err != nil {
 				// 同步已经成功，备份失败不该让整个请求失败，只记日志。
 				log.Printf("同步后写服务器备份失败: %v", err)
@@ -238,9 +235,9 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// handleClientBackup 接收扩展在写回浏览器前导出的 Netscape HTML，
-// 作为「客户端变更前」的还原点。备份落盘成功后扩展才会开始写回。
-func (s *Server) handleClientBackup(w http.ResponseWriter, r *http.Request) {
+// handleBrowserBackup 接收扩展在写回浏览器前导出的 Netscape HTML，
+// 作为「浏览器变更前」的还原点。备份落盘成功后扩展才会开始写回。
+func (s *Server) handleBrowserBackup(w http.ResponseWriter, r *http.Request) {
 	setSyncCORS(w, r)
 
 	if r.Method == http.MethodOptions {
@@ -256,7 +253,7 @@ func (s *Server) handleClientBackup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxImportBytes+(1<<20))
-	var req clientBackupRequest
+	var req browserBackupRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeSyncError(w, http.StatusBadRequest, "invalid json")
 		return
@@ -272,15 +269,15 @@ func (s *Server) handleClientBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	st := countTree(tree)
 
-	name, err := s.writeSyncBackup(r.Context(), []byte(req.HTML), "cli", req.Device)
+	name, err := s.writeSyncBackup(r.Context(), []byte(req.HTML), "browser", req.Device)
 	if err != nil {
-		log.Printf("写客户端备份失败: %v", err)
+		log.Printf("写浏览器备份失败: %v", err)
 		writeSyncError(w, http.StatusInternalServerError, "backup failed")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(clientBackupResponse{
+	_ = json.NewEncoder(w).Encode(browserBackupResponse{
 		OK: true, Backup: name, Links: st.Links, Folders: st.Folders,
 	})
 }
@@ -319,10 +316,10 @@ func writeSyncError(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": msg})
 }
 
-// cleanDeviceName 把客户端上报的设备名收敛成安全、简短的文件名片段。
+// cleanBrowserName 把扩展上报的浏览器名收敛成安全、简短的文件名片段。
 // 只允许 ASCII 字母、数字、下划线和连字符，最多 16 字符；空或全非法时兜底 unknown。
-func cleanDeviceName(raw string) string {
-	name := deviceCleanRe.ReplaceAllString(strings.TrimSpace(raw), "-")
+func cleanBrowserName(raw string) string {
+	name := browserCleanRe.ReplaceAllString(strings.TrimSpace(raw), "-")
 	name = strings.Trim(name, "-_")
 	if len(name) > 16 {
 		name = name[:16]
@@ -333,17 +330,17 @@ func cleanDeviceName(raw string) string {
 	return name
 }
 
-// writeSyncBackup 把给定的 Netscape HTML 写成一份带方向与设备标识的同步备份，
+// writeSyncBackup 把给定的 Netscape HTML 写成一份带方向与浏览器标识的同步备份，
 // 并按方向滚动保留最近 syncBackupKeep 份。
-func (s *Server) writeSyncBackup(ctx context.Context, data []byte, kind, device string) (string, error) {
+func (s *Server) writeSyncBackup(ctx context.Context, data []byte, kind, browserName string) (string, error) {
 	if err := os.MkdirAll(s.backupDir, 0o750); err != nil {
 		return "", fmt.Errorf("创建备份目录: %w", err)
 	}
 	base := serverBackupBase
-	if kind == "cli" {
-		base = clientBackupBase
+	if kind == "browser" {
+		base = browserBackupBase
 	}
-	name := uniqueName(s.backupDir, base+cleanDeviceName(device)+"-"+time.Now().Format("20060102-150405"), ".html")
+	name := uniqueName(s.backupDir, base+cleanBrowserName(browserName)+"-"+time.Now().Format("20060102-150405"), ".html")
 	path := filepath.Join(s.backupDir, name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if err != nil {
@@ -372,11 +369,11 @@ func (s *Server) writeSyncBackup(ctx context.Context, data []byte, kind, device 
 type backupFile struct {
 	name   string
 	mod    time.Time
-	kind   string // srv / cli
+	kind   string // server / browser
 	device string
 }
 
-// listSyncBackupFiles 列出所有同步备份（新格式按 srv/cli 分类，旧格式归入 srv）。
+// listSyncBackupFiles 列出所有同步备份，按 server/browser 分类。
 func (s *Server) listSyncBackupFiles() ([]backupFile, error) {
 	entries, err := os.ReadDir(s.backupDir)
 	if err != nil {
@@ -388,19 +385,15 @@ func (s *Server) listSyncBackupFiles() ([]backupFile, error) {
 			continue
 		}
 		name := e.Name()
-		var kind, device string
-		if syncBackupRe.MatchString(name) {
-			kind, device = "srv", "旧版"
-		} else if m := syncBackupV2Re.FindStringSubmatch(name); m != nil {
-			kind, device = m[1], m[2]
-		} else {
+		m := syncBackupRe.FindStringSubmatch(name)
+		if m == nil {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		out = append(out, backupFile{name: name, mod: info.ModTime(), kind: kind, device: device})
+		out = append(out, backupFile{name: name, mod: info.ModTime(), kind: m[1], device: m[2]})
 	}
 	return out, nil
 }
@@ -411,7 +404,7 @@ func (s *Server) pruneSyncBackups() error {
 	if err != nil {
 		return err
 	}
-	groups := map[string][]backupFile{"srv": nil, "cli": nil}
+	groups := map[string][]backupFile{"server": nil, "browser": nil}
 	for _, f := range files {
 		groups[f.kind] = append(groups[f.kind], f)
 	}
@@ -483,7 +476,7 @@ func (s *Server) handleSyncTokenCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 明文只显示一次：放在本次请求的 context 里直接渲染设置页，
-	// 不写进重定向 URL，避免进浏览器历史、反代日志、Referer 或分享链接。
+	// 不写进重定向 URL，避免进浏览器历史、反代日志或 Referer。
 	r = r.WithContext(context.WithValue(r.Context(), syncTokenPlainKey{}, plain))
 	w.Header().Set("Cache-Control", "no-store")
 	s.handleSettings(w, r)

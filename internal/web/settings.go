@@ -175,8 +175,8 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		data.SyncTokenPlain = plain
 	}
 	for _, b := range s.syncBackups() {
-		if b.Kind == "cli" {
-			data.ClientBackups = append(data.ClientBackups, b)
+		if b.Kind == "browser" {
+			data.BrowserBackups = append(data.BrowserBackups, b)
 		} else {
 			data.ServerBackups = append(data.ServerBackups, b)
 		}

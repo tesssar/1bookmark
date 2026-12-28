@@ -1,11 +1,10 @@
 name: build-and-push
 
-# 推送 main 或打版本标签时，在云端构建 amd64 + arm64 双架构镜像并推到 Docker Hub。
+# 推送 main 时只做云端构建验证（不出镜像）；打版本标签时构建 amd64 + arm64 双架构镜像并推到 Docker Hub。
 # 纯 Go 交叉编译，不需要 QEMU 模拟器。
 #
-# latest 永远与最新的 v* 正式版标签指向同一份镜像；推 main 只产生 commit sha 标签，
-# 方便排查某次提交对应的构建，但不会污染 latest。
-# 打 v* 标签时还会自动创建同名 GitHub Release。
+# 只有 v* 正式版会推镜像：latest 永远与最新的 v* 版本标签指向同一份镜像，同时带同名版本标签。
+# 不打 commit sha 标签，避免历史标签堆积；打 v* 标签时还会自动创建同名 GitHub Release。
 
 on:
   push:
@@ -26,23 +25,24 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: 登录 Docker Hub
+        if: github.ref_type == 'tag'
         uses: docker/login-action@v3
         with:
           username: tesssar
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 打 v* 标签时推 latest + sha + 同名版本标签，并把标签名作为版本号注入二进制。
-      # 推 main 时**只推 sha 标签**，不动 latest：latest 必须永远等于最新正式版。
-      # （之前 main 也推 latest，两条 run 竞争时 latest 会被 main 的构建覆盖，
-      #   而 main 构建的版本号是 dev —— 拉 latest 的人页脚就看到 dev 了。）
+      # 打 v* 标签时推 latest + 同名版本标签，并把标签名作为版本号注入二进制；
+      # 推 main 只做构建验证（push=false），不产生任何镜像标签，latest 永远等于最新正式版。
       - name: 计算镜像标签与版本号
         id: meta
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "tags=tesssar/1bookmark:latest,tesssar/1bookmark:${GITHUB_SHA},tesssar/1bookmark:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "push=true" >> "$GITHUB_OUTPUT"
+            echo "tags=tesssar/1bookmark:latest,tesssar/1bookmark:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "tags=tesssar/1bookmark:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "tags=tesssar/1bookmark:dev" >> "$GITHUB_OUTPUT"
             echo "version=dev" >> "$GITHUB_OUTPUT"
           fi
 
@@ -51,7 +51,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
+          push: ${{ steps.meta.outputs.push == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}

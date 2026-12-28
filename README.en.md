@@ -23,7 +23,7 @@ A self-hosted lightweight bookmark service: open the same URL on any platform, d
 - [Pages](#pages)
 - [Accounts and Login](#accounts-and-login)
 - [Import and Overwrite](#import-and-overwrite)
-- [Browser Sync (Chromium-based Extension)](#browser-sync-chromium-based-extension)
+- [Browser Sync (Browser Extensions)](#browser-sync-browser-extensions)
 - [Appearance](#appearance)
 - [Data Directory](#data-directory)
 - [Environment Variables](#environment-variables)
@@ -133,12 +133,18 @@ Public paths are only `/login`, `/static/`, `/background/` and `/api/sync` (the 
 - **`「忽略顶层文件夹」`**: configurable on the settings page (default `收藏夹栏,其他收藏夹,其它收藏夹,个人收藏,书签栏`). Top-level folders whose names match the list are unwrapped on import and sync, so their contents move to the root. Edge exports wrap bookmarks in `「收藏夹栏」` and often end with `「其他收藏夹」`. Separators accept English/Chinese commas, enumeration commas (`、`), semicolons and newlines; up to 20 entries, each at most 60 characters.
 - Export (`「设置 → 导入和导出 → 导出书签」`) downloads the current tree as Netscape HTML without writing to disk. It re-wraps the tree in the **first name** from the ignore list so an export/import round-trip keeps the same hierarchy.
 
-## Browser Sync (Chromium-based Extension)
+## Browser Sync (Browser Extensions)
 
-The optional Manifest V3 Chromium extension in `extension/` pushes browser bookmarks **one way** to the service — the browser is the source of truth, and deletions on the browser become soft-delete tombstones on the server. Nothing is written back to the browser.
+Two optional extensions share the same design and behavior, pushing browser bookmarks **one way** to the service — the browser is the source of truth, and deletions on the browser become soft-delete tombstones on the server. Nothing is written back to the browser.
+
+- Chromium-based browsers: `extension-chrome/` (Manifest V3)
+- Firefox 128+: `extension-firefox/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)
 
 1. Under `「设置 → 浏览器同步」`, click `「生成同步令牌」` (shown in plaintext once — copy it immediately). **Only one token exists at a time**; regenerating replaces the old one, so update the extension accordingly.
-2. In a Chromium-based browser, open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension/` directory. The extension icon uses the project logo.
+2. Install for your browser:
+   - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome/` directory.
+   - **Firefox**: open `about:debugging#/runtime/this-firefox`, click `「临时加载附加组件」`, and select `extension-firefox/manifest.json` (temporary load does not survive a Firefox restart; signing is required for distribution).
+   The extension icon uses the project logo.
 3. Click the extension icon, enter the service URL (e.g. `http://192.168.1.1:18081`, no trailing `/`) and the token, then choose a **sync mode**:
    - `「手动」`: push only when you click `「立即同步」` (`「同步时间」` is disabled).
    - `「自动」`: pick an interval under `「同步时间」` (15 minutes to 24 hours) for scheduled pushes.
@@ -146,9 +152,11 @@ The optional Manifest V3 Chromium extension in `extension/` pushes browser bookm
 
 Sync aligns nodes by browser bookmark node ID while keeping server `uid` values stable. On every change, the pre-change tree is exported as an HTML backup, keeping the 5 most recent versions (downloadable under `「历史备份」`, with time, size and bookmark count). The sync token is independent of the web login password; revoking it does not affect login.
 
+> **Note**: the service keeps only one sync token, and every push treats the sender's bookmark tree as the source of truth. Enable sync in only one browser at a time; otherwise alternating pushes from two browsers overwrite each other. Firefox fixed root folders (Bookmarks Menu / Toolbar / Other / Mobile) are unwrapped by node ID, matching the Chromium extension.
+
 Security details: the token is rendered server-side once and never passed in a URL query; the extension requests `optional_host_permissions` and asks only for the origin of your configured service address when saving, warning if the URL is a public HTTP address; on a 401 (token revoked or factory reset), the extension clears its local token and draft and prompts you to regenerate.
 
-> After editing extension code, click `「重新加载」` on `chrome://extensions` for changes to take effect.
+> After editing extension code, click `「重新加载」` on `chrome://extensions` (Chromium) or `about:debugging` (Firefox).
 
 ## Appearance
 

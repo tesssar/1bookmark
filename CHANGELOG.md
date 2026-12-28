@@ -3,6 +3,19 @@
 本文件记录 1bookmark 的版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号与 git 标签、镜像标签一一对应。
 
+## [未发布]
+
+### 新增
+
+- 新增 `extension-firefox/` 目录：Firefox 扩展（Manifest V3，Firefox 128+），沿用 `extension-chrome/` 的单向同步协议与弹窗交互。
+  使用 `browser.*` Promise API、非持久化后台脚本和 `optional_host_permissions`；按节点 id 拆解 Firefox 固定外壳
+  （书签菜单/书签工具栏/其他书签/移动书签），过滤分隔符节点，语言无关。
+- README（中/英）补充 Firefox 安装步骤，以及「同一时间只启用一个浏览器同步」的注意事项。
+
+### 变更
+
+- Chrome 内核扩展目录由 `extension/` 重命名为 `extension-chrome/`，与 `extension-firefox/` 对齐；README（中/英）引用同步更新。
+
 ## v0.0.7 — 2026-12-22
 
 ### 安全与隐私

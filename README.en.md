@@ -140,18 +140,18 @@ Two optional extensions share the same design and behavior, with a selectable **
 - **Browser → Server sync**: push browser bookmarks to the service, aligned by browser bookmark node ID while keeping server `uid` values stable.
 - **Server → Browser sync**: pull the server tree (including `source_ref`), upload an HTML backup of the current browser bookmarks first, then align the browser tree by node ID: update existing nodes, create missing ones, and delete nodes absent from the server — the server wins. Sync is strictly scoped to the primary toolbar (Bookmarks Bar in Edge/Chrome, Bookmarks Toolbar in Firefox); other fixed shells (Other Bookmarks, Bookmarks Menu, Mobile Bookmarks) are never read, written, or deleted.
 
-- Chromium-based browsers: `extension-chrome/` (Manifest V3)
-- Firefox 128+: `extension-firefox/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)
+- Chromium-based browsers: `extension-chrome-v0.1.3/` (Manifest V3)
+- Firefox 128+: `extension-firefox-v0.1.3/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)
 
 1. Under `「设置 → 浏览器同步」`, give each terminal a unique name (up to 32 characters) and click `「生成同步令牌」` (shown in plaintext once — copy it into that terminal's extension immediately). **Multiple named tokens can coexist**; each terminal uses its own, and `「已有令牌」` lets you delete a single token without affecting the others. Tokens created before this upgrade are migrated as `默认令牌` with no reconfiguration needed.
 2. Install for your browser:
-   - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome/` directory.
-   - **Firefox**: open `about:debugging#/runtime/this-firefox`, click `「临时加载附加组件」`, and select `extension-firefox/manifest.json` (temporary load does not survive a Firefox restart; signing is required for distribution).
-   The extension icon uses the project logo. Each release also attaches `extension-chrome.zip` and `extension-firefox.zip` on the GitHub Release page for direct download.
+   - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome-v0.1.3/` directory.
+   - **Firefox**: open `about:debugging#/runtime/this-firefox`, click `「临时加载附加组件」`, and select `extension-firefox-v0.1.3/manifest.json` (temporary load does not survive a Firefox restart; signing is required for distribution).
+   The extension icon uses the project logo. Each release also attaches `extension-chrome-v0.1.3.zip` and `extension-firefox-v0.1.3.zip` on the GitHub Release page for direct download.
 3. Click the extension icon. The first field is `「为此浏览器起个名字」` (optional): up to 16 ASCII letters/digits/`_`/`-` used to label backups. Leave blank to auto-generate and persist a short tag like `Edge-Mac` / `Firefox-Mac`. Then enter the service URL (e.g. `http://192.168.1.1:18081`, no trailing `/`) and the token, and choose:
    - **Sync direction**: `「浏览器→服务器同步」` or `「服务器→浏览器同步」`.
-   - **Schedule**: `「手动」` or an interval from 15 minutes to 24 hours.
-4. Click `「保存设置」`, then `「立即同步」`; if a schedule is selected, sync also runs automatically on that interval.
+   - **Schedule**: defaults to `「手动」` (manual); you can also pick an interval from 15 minutes to 24 hours. The saved choice is persisted — including manual — and will not fall back to a default when reopening the popup or restarting the browser.
+4. Click `「保存设置」`, then `「立即同步」`; if a schedule is selected, sync also runs automatically on that interval, and the status labels each run as `「定时」` or `「手动」`.
 
 Each direction takes a pre-change HTML backup: Browser → Server sync exports the server tree before writing to the database; Server → Browser sync has the extension upload the browser tree before aligning it (write-back only starts after the backup upload succeeds). Filenames are precise to the minute and spell out both target and source via `(from-…)`:
 - Server backup: `1bookmark-server-2026-1228-1400(from-Firefox-Mac).html` — snapshot of the server before Firefox-Mac uploaded its bookmarks at 2026-1228-1400.

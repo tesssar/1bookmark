@@ -85,7 +85,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib, zipfile
-          for name in ("extension-chrome", "extension-firefox"):
+          for name in ("extension-chrome-v0.1.3", "extension-firefox-v0.1.3"):
               root = pathlib.Path(name)
               files = [p for p in sorted(root.rglob("*")) if p.is_file()]
               if not files:
@@ -102,7 +102,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" extension-chrome.zip extension-firefox.zip --repo "$REPO" --clobber
+            gh release upload "$TAG" extension-chrome-v0.1.3.zip extension-firefox-v0.1.3.zip --repo "$REPO" --clobber
           else
-            gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes extension-chrome.zip extension-firefox.zip
+            gh release create "$TAG" --repo "$REPO" --title "$TAG" --generate-notes extension-chrome-v0.1.3.zip extension-firefox-v0.1.3.zip
           fi

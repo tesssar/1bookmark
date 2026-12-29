@@ -3,6 +3,17 @@
 本文件记录 1bookmark 的版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号与 git 标签、镜像标签一一对应；两套浏览器扩展的版本号也与项目版本同步。
 
+## v0.1.3 — 2026-12-29
+
+### 修复
+
+- 修复两套扩展的「同步时间」选「手动」后重新打开又回到「每 1 小时」的问题：初始默认改为「手动」（`interval=0`）；后台 `getConfig()` 改为读取原始 storage 再套默认值，已保存的 `interval`（含 `0`）不再被迁移逻辑或默认值覆盖；弹窗读取默认值同步改为 `0` 并校核定时状态。
+- 定时同步可靠性加固：`setupAlarm()` 仅在间隔变化时重建 alarm（避免后台唤醒重置倒计时），手动档清除 alarm；保存配置时若后台消息不可达，弹窗直接按已保存间隔兜底重建 alarm。
+
+### 变更
+
+- 两套扩展弹窗页脚加入版本号 `v0.1.3`；扩展目录改名为 `extension-chrome-v0.1.3/` 与 `extension-firefox-v0.1.3/`，Release 附件同步更名为 `extension-chrome-v0.1.3.zip` 与 `extension-firefox-v0.1.3.zip`；README 与发版工作流引用同步更新。
+
 ## v0.1.2 — 2026-12-28
 
 ### 修复

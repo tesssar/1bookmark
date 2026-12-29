@@ -152,22 +152,22 @@ services:
   已有节点更新、缺失节点新建、服务端没有的节点删除，以服务端为准。同步严格限定在主工具栏（Edge/Chrome「收藏夹栏」、Firefox「书签工具栏」），
   其它固定外壳（「其他收藏夹 / 其他书签」「书签菜单」「移动书签」等）不采集、不写回、不删除。
 
-- Chrome 内核扩展：`extension-chrome/` 目录（Manifest V3）
-- Firefox 扩展：`extension-firefox/` 目录（Manifest V3，Firefox 128+）
+- Chrome 内核扩展：`extension-chrome-v0.1.3/` 目录（Manifest V3）
+- Firefox 扩展：`extension-firefox-v0.1.3/` 目录（Manifest V3，Firefox 128+）
 
 1. 在「设置 → 浏览器同步」里给每个终端起个名字（最多 32 个字符，不重名），再点「生成同步令牌」（明文只显示一次，立刻复制到对应终端的扩展里）。
    系统支持**同时管理多把命名令牌**，各终端独立使用；在「已有令牌」列表里可以单独删除某一把，只影响对应终端，其余终端继续同步。升级前的旧令牌会自动命名为「默认令牌」，无需重新配置。
 2. 按浏览器安装：
-   - **Chrome / Edge 等**：打开 `chrome://extensions`，开启开发者模式，点「加载已解压的扩展程序」，选 `extension-chrome/` 目录。
-   - **Firefox**：打开 `about:debugging#/runtime/this-firefox`，点「临时加载附加组件」，选 `extension-firefox/manifest.json`
+   - **Chrome / Edge 等**：打开 `chrome://extensions`，开启开发者模式，点「加载已解压的扩展程序」，选 `extension-chrome-v0.1.3/` 目录。
+   - **Firefox**：打开 `about:debugging#/runtime/this-firefox`，点「临时加载附加组件」，选 `extension-firefox-v0.1.3/manifest.json`
      （临时加载在 Firefox 重启后失效，适合本地调试；正式分发需签名）。
-   扩展图标用的就是本项目的 logo。每次发版也会在 GitHub Release 附上 `extension-chrome.zip` 与 `extension-firefox.zip`，可直接下载解压后加载。
+   扩展图标用的就是本项目的 logo。每次发版也会在 GitHub Release 附上 `extension-chrome-v0.1.3.zip` 与 `extension-firefox-v0.1.3.zip`，可直接下载解压后加载。
 3. 点扩展图标，第一项「为此浏览器起个名字」（可选）：用于区分历史备份来源，限 16 个字母、数字、下划线或短横线；
    留空自动生成 `Edge-Mac` / `Firefox-Mac` 这类短标签并固化，浏览器升级也不会改名字。
    然后填服务地址（如 `http://192.168.1.1:18081`，不带末尾 `/`）和令牌，再选：
    - **同步方向**：「浏览器→服务器同步」或「服务器→浏览器同步」。
-   - **同步时间**：「手动」或 15 分钟到 24 小时的定时档位。
-4. 点「保存设置」后即可点「立即同步」；选了定时档位则按间隔自动同步。
+   - **同步时间**：初始默认「手动」，也可选 15 分钟到 24 小时的定时档位；保存后固化（包括手动），重新打开弹窗或重启浏览器都不会回弹到默认档位。
+4. 点「保存设置」后即可点「立即同步」；选了定时档位则按间隔自动同步，同步状态里会标注「定时」或「手动」。
 
 两个方向各自在改动前留一份 HTML 备份：浏览器→服务器同步是服务端改动前快照，服务器→浏览器同步是浏览器改动前快照（上传成功才开始写回）。
 文件名精确到分钟，并用 `(from-…)` 写明同步方向与目标：

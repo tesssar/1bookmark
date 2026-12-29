@@ -1,13 +1,15 @@
 // 1bookmark 同步扩展（Firefox）· 弹窗逻辑
 
 const $ = (id) => document.getElementById(id);
+const ALARM_NAME = "1bookmark-sync";
+const VALID_INTERVALS = new Set([0, 15, 30, 60, 180, 720, 1440]);
 
 async function load() {
   const [stored, { draft }] = await Promise.all([
     browser.storage.local.get({
       serverUrl: "",
       token: "",
-      interval: 60,
+      interval: 0, // 初始默认手动
       direction: "b2s",
       browserName: "",
     }),
@@ -18,10 +20,13 @@ async function load() {
   $("serverUrl").value = cfg.serverUrl;
   $("token").value = cfg.token;
   $("direction").value = cfg.direction === "s2b" ? "s2b" : "b2s";
-  $("interval").value = String(Number(cfg.interval) || 0);
+  const savedInterval = Number(cfg.interval);
+  $("interval").value = VALID_INTERVALS.has(savedInterval) ? String(savedInterval) : "0";
   $("browserName").value = cfg.browserName || "";
   applyHttpWarning(cfg.serverUrl);
   await renderStatus();
+  // 弹窗打开时校核一次后台定时；间隔未变时后台不会重建 alarm，不会重置倒计时。
+  browser.runtime.sendMessage({ type: "config-changed" }).catch(() => {});
 }
 
 // 本机/内网地址用 http 没问题；公网 http 会明文传输同步令牌，给个醒目提示。
@@ -92,6 +97,13 @@ for (const id of draftFields) {
   $(id).addEventListener("change", saveDraft);
 }
 
+// 后台消息送不到时的兜底：按已保存间隔直接重置 alarm（手动则清除）。
+async function applyAlarmFallback(interval) {
+  await browser.alarms.clear(ALARM_NAME);
+  if (interval <= 0) return;
+  await browser.alarms.create(ALARM_NAME, { periodInMinutes: interval });
+}
+
 async function save() {
   const interval = Number($("interval").value) || 0;
   const browserName = $("browserName").value.trim()
@@ -131,8 +143,14 @@ async function save() {
       await browser.storage.local.set({ lastSync: Object.assign({}, lastSync, { tokenExpired: false }) });
     }
   }
-  // 后台 event page 被唤醒后 listener 会注册，这条消息失败不应阻断保存。
-  await browser.runtime.sendMessage({ type: "config-changed" }).catch(() => {});
+  // 后台 event page 被唤醒后 listener 会注册；消息失败时弹窗直接兜底重建 alarm。
+  let alarmSynced = true;
+  try {
+    await browser.runtime.sendMessage({ type: "config-changed" });
+  } catch {
+    alarmSynced = false;
+  }
+  if (!alarmSynced) await applyAlarmFallback(interval);
   applyHttpWarning(cfg.serverUrl);
   $("saved").textContent = "已保存";
   setTimeout(() => ($("saved").textContent = ""), 1500);

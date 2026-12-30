@@ -160,11 +160,11 @@ services:
 2. 按浏览器安装：
    - **Chrome / Edge 等**：打开 `chrome://extensions`，开启开发者模式，点「加载已解压的扩展程序」，选 `extension-chrome-v0.1.4/` 目录。
    - **Firefox（日常使用，推荐）**：从 GitHub Release 下载经 Mozilla 签名的 `extension-firefox-v0.1.4-signed.xpi`，打开 `about:addons` → 右上角齿轮 →「从文件安装附加组件」选中它。**正式版 / Beta 版 Firefox 均可直接安装**，无需关闭签名校验。
-   - **Firefox（未配置 AMO 凭据时）**：下载 `extension-firefox-v0.1.4.xpi`，它与 `.zip` 同为 ZIP 内容但未经 Mozilla 签名，普通正式版会拒装；需在 **Firefox ESR / Developer Edition / Nightly** 中把 `about:config` 的 `xpinstall.signatures.required` 设为 `false`（ESR 可在配置目录写 `user.js` 固化该设置，且 `user.js` 优先级高于 `about:config`，日后恢复校验须改/删该文件）。
+   - **Firefox（自行改包调试）**：若改动了扩展代码或配置（如换服务地址）后自行打包，签名会失效，正式版会拒装；此时须在 **Firefox ESR / Developer Edition / Nightly** 把 `about:config` 的 `xpinstall.signatures.required` 设为 `false`（ESR 可在配置目录写 `user.js` 固化，且 `user.js` 优先级高于 `about:config`，日后恢复校验须改/删该文件），再把自打 ZIP 改名为 `.xpi` 从文件安装。日常使用请装上面的签名包，不要关校验。
    - **Firefox（仅本地调试）**：`about:debugging#/runtime/this-firefox` →「临时加载附加组件」，选 `extension-firefox-v0.1.4/manifest.json`。**临时加载在 Firefox 重启后必然失效**，和签名校验开关无关，不要用它做日常安装。
-   扩展图标用的就是本项目的 logo。每次发版在 GitHub Release 附上 `extension-chrome-v0.1.4.zip`、`extension-firefox-v0.1.4.zip`、`extension-firefox-v0.1.4.xpi`，配置 AMO 凭据时额外附上已签名的 `extension-firefox-v0.1.4-signed.xpi`。Firefox 扩展 ID 固定在 manifest 的 `browser_specific_settings.gecko.id`（`1bookmark-sync@tesssar.local`），安装新版同 ID 的 `.xpi` 即覆盖升级；若之前是临时加载的，请先移除再装 `.xpi`。
+   扩展图标用的就是本项目的 logo。每次发版在 GitHub Release 附上 `extension-chrome-v0.1.4.zip`、`extension-firefox-v0.1.4.zip`，配置 AMO 凭据时额外附上经 Mozilla 签名的 `extension-firefox-v0.1.4-signed.xpi`（不再附未签名 `.xpi`）。Firefox 扩展 ID 固定在 manifest 的 `browser_specific_settings.gecko.id`（`1bookmark-sync@tesssar.local`），安装新版同 ID 的 `.xpi` 即覆盖升级；若之前是临时加载的，请先移除再装 `.xpi`。
 
-   > **自动签名凭据**：在仓库 `Settings → Secrets and variables → Actions` 配置 `AMO_JWT_ISSUER` 与 `AMO_JWT_SECRET`（从 addons.mozilla.org 开发者中心的 Manage API Keys 生成，需先开启 2FA 并接受分发协议）。打 `v*` 标签时 CI 会自动以 unlisted 方式提交签名并附到 Release；未配置则跳过签名、只发未签名包，不影响发版。签名包与 AMO 账号绑定，同一扩展 ID 与版本号只能提交一次，重签必须递增版本号。
+   > **自动签名凭据**：在仓库 `Settings → Secrets and variables → Actions` 配置 `AMO_JWT_ISSUER` 与 `AMO_JWT_SECRET`（从 addons.mozilla.org 开发者中心的 Manage API Keys 生成，需先开启 2FA 并接受分发协议）。打 `v*` 标签时 CI 会自动以 unlisted 方式提交签名并附到 Release；未配置则跳过签名、只发 zip 包，不影响发版。签名包与 AMO 账号绑定，同一扩展 ID 与版本号只能提交一次，重签必须递增版本号；签名包可在任意 Firefox 上安装，不限于本账号。
 3. 点扩展图标，第一项「为此浏览器起个名字」（可选）：用于区分历史备份来源，限 16 个字母、数字、下划线或短横线；
    留空自动生成 `Edge-Mac` / `Firefox-Mac` 这类短标签并固化，浏览器升级也不会改名字。
    然后填服务地址（如 `http://192.168.1.1:18081`，不带末尾 `/`）和令牌，再选：

@@ -118,9 +118,6 @@ jobs:
               if not files:
                   raise SystemExit(f"{root}: 没有找到扩展文件")
               outputs = [f"{root.name}.zip"]
-              # .xpi 与 .zip 同为 ZIP 内容，仅后缀不同；ESR 关掉签名校验后可从文件安装并重启留存
-              if kind == "firefox":
-                  outputs.append(f"{root.name}.xpi")
               for out in outputs:
                   with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
                       for p in files:

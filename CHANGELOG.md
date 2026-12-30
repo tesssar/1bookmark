@@ -3,6 +3,12 @@
 本文件记录 1bookmark 的版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号与 git 标签、镜像标签一一对应；两套浏览器扩展的版本号也与项目版本同步。
 
+## 未发布
+
+### 变更
+
+- 发版产物不再生成未签名 `extension-firefox-v*.xpi`：有了 Mozilla 签名的 `-signed.xpi` 后，正式版与 ESR 均可直接安装签名包，未签名 `.xpi` 仅余冗余。README（中/英）改为只把「自改扩展代码后重新打包」列为需要 ESR 关闭签名校验的场景，并说明签名包不限制安装账号。
+
 ## v0.1.4 — 2026-12-30
 
 ### 新增

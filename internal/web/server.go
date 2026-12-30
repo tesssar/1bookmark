@@ -260,6 +260,8 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 	previews := s.folderPreviews(ctx, uid)
 	data.Tiles = tilesFrom(children, previews, s.folderBadge(ctx))
 	data.CurrentUID = uid
+	data.AddParent = uid
+	data.AddFolders = s.folderTargetOptions(ctx)
 
 	// 顶栏右上角齿轮左边放一个「编辑」按钮：进入当前层级的编辑模式。
 	// 管理入口原来在页脚，现在页脚只留品牌与版本号，入口挪到这里。
@@ -269,6 +271,21 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 }
 
 
+
+// folderTargetOptions 拼出「保存到」下拉的选项：根层 + 全部文件夹（带层级路径）。
+// 读失败时至少保留根层，不影响在根层新增书签。
+func (s *Server) folderTargetOptions(ctx context.Context) []folderOptionView {
+	opts, err := s.store.FolderOptions(ctx, nil)
+	if err != nil {
+		log.Printf("读取文件夹列表失败: %v", err)
+	}
+	out := make([]folderOptionView, 0, len(opts)+1)
+	out = append(out, folderOptionView{UID: "", Path: rootName + "（根层）"})
+	for _, o := range opts {
+		out = append(out, folderOptionView{UID: o.UID, Path: o.Path})
+	}
+	return out
+}
 
 // folderPreviews 取当前层各文件夹的九宫格预览；拿不到就返回空表，
 // 文件夹图标退回成普通的玻璃文件夹，不影响页面。

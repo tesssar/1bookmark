@@ -140,14 +140,18 @@ Two optional extensions share the same design and behavior, with a selectable **
 - **Browser → Server sync**: push browser bookmarks to the service, aligned by browser bookmark node ID while keeping server `uid` values stable.
 - **Server → Browser sync**: pull the server tree (including `source_ref`), upload an HTML backup of the current browser bookmarks first, then align the browser tree by node ID: update existing nodes, create missing ones, and delete nodes absent from the server — the server wins. Sync is strictly scoped to the primary toolbar (Bookmarks Bar in Edge/Chrome, Bookmarks Toolbar in Firefox); other fixed shells (Other Bookmarks, Bookmarks Menu, Mobile Bookmarks) are never read, written, or deleted.
 
-- Chromium-based browsers: `extension-chrome-v0.1.3/` (Manifest V3)
-- Firefox 128+: `extension-firefox-v0.1.3/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)
+- Chromium-based browsers: `extension-chrome-v0.1.4/` (Manifest V3)
+- Firefox 128+: `extension-firefox-v0.1.4/` (Manifest V3, using non-persistent background scripts and `browser.*` Promise APIs)
 
 1. Under `「设置 → 浏览器同步」`, give each terminal a unique name (up to 32 characters) and click `「生成同步令牌」` (shown in plaintext once — copy it into that terminal's extension immediately). **Multiple named tokens can coexist**; each terminal uses its own, and `「已有令牌」` lets you delete a single token without affecting the others. Tokens created before this upgrade are migrated as `默认令牌` with no reconfiguration needed.
 2. Install for your browser:
-   - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome-v0.1.3/` directory.
-   - **Firefox**: open `about:debugging#/runtime/this-firefox`, click `「临时加载附加组件」`, and select `extension-firefox-v0.1.3/manifest.json` (temporary load does not survive a Firefox restart; signing is required for distribution).
-   The extension icon uses the project logo. Each release also attaches `extension-chrome-v0.1.3.zip` and `extension-firefox-v0.1.3.zip` on the GitHub Release page for direct download.
+   - **Chrome / Edge and other Chromium browsers**: open `chrome://extensions`, enable Developer mode, click `「加载已解压的扩展程序」`, and select the `extension-chrome-v0.1.4/` directory.
+   - **Firefox (persistent install, recommended)**: download the Mozilla-signed `extension-firefox-v0.1.4-signed.xpi` from the GitHub Release, then open `about:addons` → gear menu → `「从文件安装附加组件」` and pick it. **Release and Beta Firefox install it directly**, with no need to disable signature checks.
+   - **Firefox (without AMO credentials)**: download `extension-firefox-v0.1.4.xpi`. It has the same ZIP content as `.zip` but is unsigned, so release Firefox rejects it; use **Firefox ESR / Developer Edition / Nightly** with `xpinstall.signatures.required = false` in `about:config` (on ESR you can pin it in `user.js`; `user.js` overrides `about:config`, so remove or edit it to re-enable signature checks).
+   - **Firefox (local debugging only)**: `about:debugging#/runtime/this-firefox` → `「临时加载附加组件」` → select `extension-firefox-v0.1.4/manifest.json`. **Temporary loads always disappear on Firefox restart**, regardless of the signature preference — do not use them for daily use.
+   The extension icon uses the project logo. Each release attaches `extension-chrome-v0.1.4.zip`, `extension-firefox-v0.1.4.zip` and `extension-firefox-v0.1.4.xpi`, plus `extension-firefox-v0.1.4-signed.xpi` when AMO credentials are configured. The Firefox extension ID is pinned in `browser_specific_settings.gecko.id` (`1bookmark-sync@tesssar.local`), so installing a newer `.xpi` with the same ID upgrades in place; remove any temporary load first.
+
+   > **Automatic signing credentials**: add `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` under repository `Settings → Secrets and variables → Actions` (generate them from Manage API Keys in the AMO Developer Hub; 2FA and accepting the distribution agreement are required). On a `v*` tag CI signs the Firefox package via the unlisted channel and attaches it to the Release; without these secrets signing is skipped and only unsigned packages are published. The signed package is tied to your AMO account — the same extension ID and version can only be submitted once, so re-signing requires bumping the version.
 3. Click the extension icon. The first field is `「为此浏览器起个名字」` (optional): up to 16 ASCII letters/digits/`_`/`-` used to label backups. Leave blank to auto-generate and persist a short tag like `Edge-Mac` / `Firefox-Mac`. Then enter the service URL (e.g. `http://192.168.1.1:18081`, no trailing `/`) and the token, and choose:
    - **Sync direction**: `「浏览器→服务器同步」` or `「服务器→浏览器同步」`.
    - **Schedule**: defaults to `「手动」` (manual); you can also pick an interval from 15 minutes to 24 hours. The saved choice is persisted — including manual — and will not fall back to a default when reopening the popup or restarting the browser.
@@ -163,7 +167,7 @@ Repeated backups within the same minute get `-2`, `-3` before `.html`. Legacy `1
 
 Security details: the token is rendered server-side once and never passed in a URL query; the extension requests `optional_host_permissions` and asks only for the origin of your configured service address when saving, warning if the URL is a public HTTP address; on a 401 (token revoked or factory reset), the extension clears its local token and draft and prompts you to regenerate.
 
-> After editing extension code, click `「重新加载」` on `chrome://extensions` (Chromium) or `about:debugging` (Firefox).
+> After editing extension code, click `「重新加载」` on `chrome://extensions` (Chromium) or `about:debugging` (Firefox temporary load); for an `.xpi`-installed Firefox extension, repackage and install over it (`「从文件安装附加组件」`) — the fixed ID makes it an upgrade.
 
 ## Appearance
 

@@ -202,7 +202,7 @@ func TestCleanBrowserName(t *testing.T) {
 		"a/b\\c:d":          "a-b-c-d",
 		"":                  "unknown",
 		"---":               "unknown",
-		"VeryLongDeviceName": "VeryLongDevi",
+		"VeryLongDeviceName": "VeryLongDeviceNa",
 		"server":             "unknown",
 	}
 	for raw, want := range cases {
@@ -465,10 +465,12 @@ func TestSyncBackupNamingAndOldFormatRejected(t *testing.T) {
 		t.Fatal("旧格式不应允许下载")
 	}
 
+	ctx := context.Background()
 	srv, st, session := newTestServer(t)
 	token, _ := st.CreateSyncToken(ctx, "Firefox-Mac")
 	roots := []*store.SyncNode{{Ref: "l1", Title: "A", URL: "https://a.example"}}
-	rec := postSync(srv, syncBody(t, roots), token)
+	body, _ := json.Marshal(syncRequest{Roots: roots, Device: "Firefox-Mac"})
+	rec := postSync(srv, body, token)
 	var resp syncResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if kind, device, stamp, ok := parseSyncBackupName(resp.Backup); !ok || kind != "server" ||

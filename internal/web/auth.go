@@ -360,6 +360,16 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 表单里只读展示的「当前用户名」一并提交，防止多标签页下账户名已改过还继续写入。
+	// 留空则跳过，兼容旧页面与直接调用。
+	if current := strings.TrimSpace(r.FormValue("current_username")); current != "" {
+		actual, err := s.store.Username(ctx)
+		if err != nil || current != actual {
+			fail("当前用户名已变化，请刷新页面后重试。")
+			return
+		}
+	}
+
 	// 用户名留空表示不改；填了就必须合法
 	if newName != "" {
 		cleaned, err := cleanUsername(newName)

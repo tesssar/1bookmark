@@ -3,6 +3,21 @@
 本文件记录 1bookmark 的版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号与 git 标签、镜像标签一一对应；两套浏览器扩展的版本号也与项目版本同步。
 
+## v0.1.4 — 2026-12-30
+
+### 新增
+
+- 新增书签弹窗加入「保存到」下拉，默认当前层，可选择任意文件夹或根层，添加后跳转到目标层；关闭弹窗后默认选中恢复为当前层。
+- 设置页按「外观 / 书签数据 / 历史备份 / 浏览器同步 / 账户 / 恢复出厂设置」归为六张卡片并加顶部锚点导航；所有设置表单提交后保留滚动位置；「忽略顶层文件夹」明确标注同时影响导入、浏览器同步与导出。
+- 账户表单拆成「当前用户名（只读）+ 当前密码」和「新用户名 + 新密码 + 确认新密码」两组，提交时校验当前用户名未变化，防止多标签页误改。
+- 发版工作流改为按目录前缀自动匹配扩展目录；配置 `AMO_JWT_ISSUER` / `AMO_JWT_SECRET` 后自动以 AMO unlisted 通道签名 Firefox 扩展，Release 额外附上 `extension-firefox-v0.1.4-signed.xpi`（正式版 Firefox 可直接安装）；未配置凭据时只发未签名包，不影响发版。
+- Firefox manifest 补 `data_collection_permissions: {"required": ["none"]}` 以满足 AMO 签名要求；打包前校验该字段、固定 gecko id 与 manifest 版本和标签一致。
+- 保留 Firefox 未签名 `.xpi` 产物（ESR 关闭签名校验后可从文件安装并重启留存）；README（中/英）补充正式版安装、签名凭据配置与 `about:debugging` 临时加载重启失效的提醒。
+
+### 变更
+
+- 两套扩展目录改名为 `extension-chrome-v0.1.4/` 与 `extension-firefox-v0.1.4/`，manifest 版本与弹窗页脚同步为 `v0.1.4`，README 与发版工作流引用同步更新。
+
 ## v0.1.3 — 2026-12-29
 
 ### 修复

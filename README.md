@@ -152,16 +152,19 @@ services:
   已有节点更新、缺失节点新建、服务端没有的节点删除，以服务端为准。同步严格限定在主工具栏（Edge/Chrome「收藏夹栏」、Firefox「书签工具栏」），
   其它固定外壳（「其他收藏夹 / 其他书签」「书签菜单」「移动书签」等）不采集、不写回、不删除。
 
-- Chrome 内核扩展：`extension-chrome-v0.1.3/` 目录（Manifest V3）
-- Firefox 扩展：`extension-firefox-v0.1.3/` 目录（Manifest V3，Firefox 128+）
+- Chrome 内核扩展：`extension-chrome-v0.1.4/` 目录（Manifest V3）
+- Firefox 扩展：`extension-firefox-v0.1.4/` 目录（Manifest V3，Firefox 128+）
 
 1. 在「设置 → 浏览器同步」里给每个终端起个名字（最多 32 个字符，不重名），再点「生成同步令牌」（明文只显示一次，立刻复制到对应终端的扩展里）。
    系统支持**同时管理多把命名令牌**，各终端独立使用；在「已有令牌」列表里可以单独删除某一把，只影响对应终端，其余终端继续同步。升级前的旧令牌会自动命名为「默认令牌」，无需重新配置。
 2. 按浏览器安装：
-   - **Chrome / Edge 等**：打开 `chrome://extensions`，开启开发者模式，点「加载已解压的扩展程序」，选 `extension-chrome-v0.1.3/` 目录。
-   - **Firefox**：打开 `about:debugging#/runtime/this-firefox`，点「临时加载附加组件」，选 `extension-firefox-v0.1.3/manifest.json`
-     （临时加载在 Firefox 重启后失效，适合本地调试；正式分发需签名）。
-   扩展图标用的就是本项目的 logo。每次发版也会在 GitHub Release 附上 `extension-chrome-v0.1.3.zip` 与 `extension-firefox-v0.1.3.zip`，可直接下载解压后加载。
+   - **Chrome / Edge 等**：打开 `chrome://extensions`，开启开发者模式，点「加载已解压的扩展程序」，选 `extension-chrome-v0.1.4/` 目录。
+   - **Firefox（日常使用，推荐）**：从 GitHub Release 下载经 Mozilla 签名的 `extension-firefox-v0.1.4-signed.xpi`，打开 `about:addons` → 右上角齿轮 →「从文件安装附加组件」选中它。**正式版 / Beta 版 Firefox 均可直接安装**，无需关闭签名校验。
+   - **Firefox（未配置 AMO 凭据时）**：下载 `extension-firefox-v0.1.4.xpi`，它与 `.zip` 同为 ZIP 内容但未经 Mozilla 签名，普通正式版会拒装；需在 **Firefox ESR / Developer Edition / Nightly** 中把 `about:config` 的 `xpinstall.signatures.required` 设为 `false`（ESR 可在配置目录写 `user.js` 固化该设置，且 `user.js` 优先级高于 `about:config`，日后恢复校验须改/删该文件）。
+   - **Firefox（仅本地调试）**：`about:debugging#/runtime/this-firefox` →「临时加载附加组件」，选 `extension-firefox-v0.1.4/manifest.json`。**临时加载在 Firefox 重启后必然失效**，和签名校验开关无关，不要用它做日常安装。
+   扩展图标用的就是本项目的 logo。每次发版在 GitHub Release 附上 `extension-chrome-v0.1.4.zip`、`extension-firefox-v0.1.4.zip`、`extension-firefox-v0.1.4.xpi`，配置 AMO 凭据时额外附上已签名的 `extension-firefox-v0.1.4-signed.xpi`。Firefox 扩展 ID 固定在 manifest 的 `browser_specific_settings.gecko.id`（`1bookmark-sync@tesssar.local`），安装新版同 ID 的 `.xpi` 即覆盖升级；若之前是临时加载的，请先移除再装 `.xpi`。
+
+   > **自动签名凭据**：在仓库 `Settings → Secrets and variables → Actions` 配置 `AMO_JWT_ISSUER` 与 `AMO_JWT_SECRET`（从 addons.mozilla.org 开发者中心的 Manage API Keys 生成，需先开启 2FA 并接受分发协议）。打 `v*` 标签时 CI 会自动以 unlisted 方式提交签名并附到 Release；未配置则跳过签名、只发未签名包，不影响发版。签名包与 AMO 账号绑定，同一扩展 ID 与版本号只能提交一次，重签必须递增版本号。
 3. 点扩展图标，第一项「为此浏览器起个名字」（可选）：用于区分历史备份来源，限 16 个字母、数字、下划线或短横线；
    留空自动生成 `Edge-Mac` / `Firefox-Mac` 这类短标签并固化，浏览器升级也不会改名字。
    然后填服务地址（如 `http://192.168.1.1:18081`，不带末尾 `/`）和令牌，再选：
@@ -185,7 +188,7 @@ services:
 保存配置时只申请当前服务地址一个 origin，公网 HTTP 地址会提示明文传输风险；
 同步遇到 401（令牌被撤销或服务端恢复出厂设置）时，扩展会自动清掉本地令牌与草稿并提示重新生成。
 
-> 改过扩展代码后：Chrome 内核在 `chrome://extensions` 点一次「重新加载」；Firefox 在 `about:debugging` 点「重新加载」或重新临时加载。
+> 改过扩展代码后：Chrome 内核在 `chrome://extensions` 点一次「重新加载」；Firefox 临时加载的在 `about:debugging` 点「重新加载」，从 `.xpi` 安装的需重新打包并用「从文件安装附加组件」覆盖安装（ID 不变即升级）。
 
 ## 外观
 

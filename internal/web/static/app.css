@@ -719,6 +719,24 @@ dialog.sheet:not([open]) { display: none; }
 
 .page-title { margin: 4px 4px 0; font-size: 28px; line-height: 1.21; font-weight: 700; letter-spacing: -0.01em; }
 
+/* 设置页顶部分类导航：一行胶囊，点一下直达对应分组卡片 */
+.settings-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 4px; }
+.settings-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hit);
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--link);
+  text-decoration: none;
+  background: var(--field);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 1px var(--hairline);
+  text-shadow: none;
+}
+.settings-nav a:active { opacity: 0.8; }
+
 .card { padding: 18px 20px; border-radius: var(--radius-card); text-shadow: 0 0 1px var(--halo); }
 
 .card h2 { margin: 0 0 10px; font-size: 20px; line-height: 1.25; font-weight: 600; }

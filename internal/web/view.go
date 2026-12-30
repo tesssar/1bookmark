@@ -57,6 +57,12 @@ type presetView struct {
 	Name string
 }
 
+// folderOptionView 是「保存到 / 移动到」下拉里的一项，Path 带完整层级。
+type folderOptionView struct {
+	UID  string
+	Path string
+}
+
 // pageData 是所有页面共用的模板数据。
 type pageData struct {
 	Title       string
@@ -89,8 +95,10 @@ type pageData struct {
 	LastImport string
 
 	// 图标墙
-	CurrentUID string // 当前所在文件夹的 uid；根层为空串
-	AddError   string // 新增书签弹窗里的错误提示
+	CurrentUID string             // 当前所在文件夹的 uid；根层为空串
+	AddError   string             // 新增书签弹窗里的错误提示
+	AddFolders []folderOptionView // 「保存到」下拉的可选位置（根层 + 全部文件夹）
+	AddParent  string             // 下拉默认选中的当前层 uid
 
 	// 顶栏的编辑按钮（进入编辑模式）。只在图标墙上出现。
 	ShowEdit bool

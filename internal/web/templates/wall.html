@@ -32,7 +32,6 @@
 <dialog class="sheet" id="add-sheet" aria-labelledby="add-title">
   <form class="sheet-card glass" method="post" action="/add">
     <h2 id="add-title">新增书签</h2>
-    <input type="hidden" name="parent" value="{{.CurrentUID}}">
 
     <label for="add-url">网址
       <input type="text" id="add-url" name="url" inputmode="url"
@@ -41,6 +40,13 @@
     <label for="add-title-input">标题
       <input type="text" id="add-title-input" name="title"
              placeholder="留空则用网址" autocomplete="off" maxlength="300">
+    </label>
+    <label for="add-parent">保存到
+      <select id="add-parent" name="parent">
+        {{range .AddFolders}}
+        <option value="{{.UID}}"{{if eq .UID $.AddParent}} selected{{end}}>{{.Path}}</option>
+        {{end}}
+      </select>
     </label>
 
     <div class="sheet-actions">

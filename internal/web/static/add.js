@@ -7,6 +7,11 @@
   var sheet = document.getElementById("add-sheet");
   var cancel = document.getElementById("add-cancel");
   var urlField = document.getElementById("add-url");
+  var titleField = document.getElementById("add-title-input");
+  var parentField = document.getElementById("add-parent");
+  // 页面渲染时「保存到」默认选中当前层；记下来，关窗后恢复，
+  // 不能交给 form.reset()——它会把下拉重置到第一项（根层）。
+  var defaultParent = parentField ? parentField.value : "";
 
   if (!open || !sheet) {
     return;
@@ -40,11 +45,16 @@
     }
   });
 
-  // 提交后清空，避免下次打开还留着上一次的内容。
+  // 提交后清空，避免下次打开还留着上一次的内容；「保存到」回到当前层。
   sheet.addEventListener("close", function () {
-    var form = sheet.querySelector("form");
-    if (form) {
-      form.reset();
+    if (urlField) {
+      urlField.value = "";
+    }
+    if (titleField) {
+      titleField.value = "";
+    }
+    if (parentField) {
+      parentField.value = defaultParent;
     }
   });
 })();

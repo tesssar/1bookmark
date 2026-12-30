@@ -142,8 +142,6 @@ func (s *Server) folderBadge(ctx context.Context) bool {
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := newPageData("设置")
-	data.ShowBack = true // 左上角给一个返回，回到图标墙
-	data.BackHref = "/"
 
 	st, err := s.store.CountAll(ctx)
 	if err != nil {

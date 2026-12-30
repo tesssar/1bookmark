@@ -67,8 +67,6 @@ type folderOptionView struct {
 type pageData struct {
 	Title       string
 	Crumbs      []crumbView
-	BackHref    string // 返回按钮的目标；为空时不显示
-	ShowBack    bool
 	Query       string
 	Tiles       []tileView
 	Hits        []hitView

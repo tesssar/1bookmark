@@ -250,11 +250,6 @@ func (s *Server) renderWall(w http.ResponseWriter, r *http.Request, uid string) 
 	data := newPageData(rootName)
 	if len(crumbs) > 0 {
 		data.Title = crumbs[len(crumbs)-1].Name
-		data.ShowBack = true
-		data.BackHref = "/"
-		if len(crumbs) >= 2 {
-			data.BackHref = "/f/" + crumbs[len(crumbs)-2].UID
-		}
 	}
 	data.Crumbs = crumbsFrom(crumbs)
 	previews := s.folderPreviews(ctx, uid)
@@ -307,8 +302,6 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	data := newPageData("搜索")
 	data.Query = q
-	data.ShowBack = true // 搜索结果页左上角给一个返回，回到图标墙
-	data.BackHref = "/"
 
 	if q != "" {
 		hits, err := s.store.Search(r.Context(), q, 200)

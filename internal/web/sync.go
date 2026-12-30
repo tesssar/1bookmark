@@ -42,7 +42,9 @@ var (
 	serverBackupRe = regexp.MustCompile(`^1bookmark-server-(\d{4}-\d{4}-\d{4})\(from-([A-Za-z0-9_-]{1,16})\)(-\d+)?\.html$`)
 	// 浏览器备份：服务器→浏览器同步写回浏览器前生成，出现在「浏览器备份」栏。
 	browserBackupRe = regexp.MustCompile(`^1bookmark-([A-Za-z0-9_-]{1,16})-(\d{4}-\d{4}-\d{4})\(from-server\)(-\d+)?\.html$`)
-	browserCleanRe  = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+	// 手动导入备份：覆盖导入前生成的整树快照，归入「服务器备份」栏，来源标为「手动导入」。
+	manualBackupRe = regexp.MustCompile(`^1bookmarks-(\d{8}-\d{4}(\d{2})?)(-\d+)?\.html$`)
+	browserCleanRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 	tokenHashRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
@@ -394,7 +396,8 @@ type backupFile struct {
 	device string
 }
 
-// parseSyncBackupName 从新格式文件名解析出方向、浏览器标识与分钟时间戳。
+// parseSyncBackupName 从文件名解析出方向、来源标识与时间戳。
+// 手动导入备份（1bookmarks-...）归入服务器备份，来源标为「手动导入」。
 // 旧格式（1bookmark-sync-...-秒级）不识别，不在设置页展示也不可下载。
 func parseSyncBackupName(name string) (kind, device, stamp string, ok bool) {
 	if m := serverBackupRe.FindStringSubmatch(name); m != nil {
@@ -402,6 +405,9 @@ func parseSyncBackupName(name string) (kind, device, stamp string, ok bool) {
 	}
 	if m := browserBackupRe.FindStringSubmatch(name); m != nil {
 		return "browser", m[1], m[2], true
+	}
+	if m := manualBackupRe.FindStringSubmatch(name); m != nil {
+		return "server", "手动导入", m[1], true
 	}
 	return "", "", "", false
 }
@@ -427,6 +433,12 @@ func (s *Server) listSyncBackupFiles() ([]backupFile, error) {
 			continue
 		}
 		at, err := time.Parse(syncTimeLayout, stamp)
+		if err != nil {
+			at, err = time.Parse("20060102-1504", stamp)
+		}
+		if err != nil {
+			at, err = time.Parse("20060102-150405", stamp)
+		}
 		if err != nil {
 			at = info.ModTime()
 		}

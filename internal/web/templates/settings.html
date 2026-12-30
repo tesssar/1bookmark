@@ -6,11 +6,11 @@
 
   <nav class="settings-nav" aria-label="设置分类">
     <a href="#appearance">外观</a>
-    <a href="#data">数据</a>
-    <a href="#backups">备份</a>
-    <a href="#sync">同步</a>
+    <a href="#data">手动导入</a>
+    <a href="#sync">浏览器同步</a>
+    <a href="#backups">历史备份</a>
     <a href="#account">账户</a>
-    <a href="#reset">重置</a>
+    <a href="#reset">恢复出厂设置</a>
   </nav>
 
   <section class="card glass" id="appearance">
@@ -61,7 +61,7 @@
   </section>
 
   <section class="card glass" id="data">
-    <h2>书签数据</h2>
+    <h2>手动导入</h2>
     <p class="hint">当前 {{.Stats.Folders}} 个文件夹、{{.Stats.Links}} 条书签。{{if .LastImport}}上次导入：{{.LastImport}}。{{end}}</p>
 
     <div class="rows">
@@ -91,43 +91,6 @@
       <p class="hint">从浏览器导出的书签通常会带有顶层文件夹，比如 Edge 的“收藏夹栏”、Safari 的“个人收藏”、Firefox 的“书签菜单 / 书签工具栏 / 其他书签 / 移动设备上的书签”。导入、浏览器同步与导出都会用到这份名单：导入和同步时拆掉顶层外壳，导出时再把它复原。多个名字用英文逗号分隔。</p>
       <button type="submit" class="ghost">保存导入选项</button>
     </form>
-  </section>
-
-  <section class="card glass" id="backups">
-    <h2>历史备份</h2>
-    <p class="hint">两栏各自保留最近 5 份，可下载还原。文件名精确到分钟，<code>(from-…)</code> 标出改动来源：服务器备份来自某浏览器上传，浏览器备份来自服务器下发并覆盖该浏览器。</p>
-    <div class="backup-cols">
-      <div class="backup-col">
-        <h4>服务器备份</h4>
-        {{if .ServerBackups}}
-        <div class="rows">
-          {{range .ServerBackups}}
-          <a class="row" href="/backup/{{.Name}}">
-            <span class="row-main">{{.Time}}<small>{{.Name}}<br>{{.Device}} · {{.Size}} · {{.Links}} 条书签 · {{.Folders}} 个文件夹</small></span>
-            <span class="chev">&#8595;</span>
-          </a>
-          {{end}}
-        </div>
-        {{else}}
-        <p class="hint">还没有服务器备份。</p>
-        {{end}}
-      </div>
-      <div class="backup-col">
-        <h4>浏览器备份</h4>
-        {{if .BrowserBackups}}
-        <div class="rows">
-          {{range .BrowserBackups}}
-          <a class="row" href="/backup/{{.Name}}">
-            <span class="row-main">{{.Time}}<small>{{.Name}}<br>{{.Device}} · {{.Size}} · {{.Links}} 条书签 · {{.Folders}} 个文件夹</small></span>
-            <span class="chev">&#8595;</span>
-          </a>
-          {{end}}
-        </div>
-        {{else}}
-        <p class="hint">还没有浏览器备份。</p>
-        {{end}}
-      </div>
-    </div>
   </section>
 
   <section class="card glass" id="sync">
@@ -163,6 +126,43 @@
     {{else}}
     <p class="hint">还没有同步令牌。生成后把它填进扩展即可开始同步。</p>
     {{end}}
+  </section>
+
+  <section class="card glass" id="backups">
+    <h2>历史备份</h2>
+    <p class="hint">两栏各自保留最近 5 份，可下载还原。文件名精确到分钟，<code>(from-…)</code> 标出改动来源：服务器备份来自浏览器上传或手动导入覆盖前的快照，浏览器备份来自服务器下发并覆盖该浏览器。</p>
+    <div class="backup-cols">
+      <div class="backup-col">
+        <h4>服务器备份</h4>
+        {{if .ServerBackups}}
+        <div class="rows">
+          {{range .ServerBackups}}
+          <a class="row" href="/backup/{{.Name}}">
+            <span class="row-main">{{.Time}}<small>{{.Name}}<br>{{.Device}} · {{.Size}} · {{.Links}} 条书签 · {{.Folders}} 个文件夹</small></span>
+            <span class="chev">&#8595;</span>
+          </a>
+          {{end}}
+        </div>
+        {{else}}
+        <p class="hint">还没有服务器备份。</p>
+        {{end}}
+      </div>
+      <div class="backup-col">
+        <h4>浏览器备份</h4>
+        {{if .BrowserBackups}}
+        <div class="rows">
+          {{range .BrowserBackups}}
+          <a class="row" href="/backup/{{.Name}}">
+            <span class="row-main">{{.Time}}<small>{{.Name}}<br>{{.Device}} · {{.Size}} · {{.Links}} 条书签 · {{.Folders}} 个文件夹</small></span>
+            <span class="chev">&#8595;</span>
+          </a>
+          {{end}}
+        </div>
+        {{else}}
+        <p class="hint">还没有浏览器备份。</p>
+        {{end}}
+      </div>
+    </div>
   </section>
 
   <section class="card glass" id="account">

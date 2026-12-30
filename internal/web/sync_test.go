@@ -504,3 +504,46 @@ func TestSyncBackupNamingAndOldFormatRejected(t *testing.T) {
 		t.Fatal("旧格式磁盘文件不应被自动删除")
 	}
 }
+
+func TestManualImportBackupInServerBackups(t *testing.T) {
+	manual := "1bookmarks-20261230-1400.html"
+	manual2 := "1bookmarks-20261230-1400-2.html"
+	for _, name := range []string{manual, manual2} {
+		kind, device, stamp, ok := parseSyncBackupName(name)
+		if !ok || kind != "server" || device != "手动导入" || stamp != "20261230-1400" {
+			t.Fatalf("手动导入备份解析 %q = %q %q %q %v", name, kind, device, stamp, ok)
+		}
+		if !backupNameRe.MatchString(name) {
+			t.Fatalf("手动导入备份应允许下载: %q", name)
+		}
+	}
+
+	srv, _, session := newTestServer(t)
+	if err := os.MkdirAll(srv.backupDir, 0o750); err != nil {
+		t.Fatalf("建备份目录: %v", err)
+	}
+	html := "<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><A HREF=\"https://example.com\">Example</A></DL><p>"
+	if err := os.WriteFile(filepath.Join(srv.backupDir, manual), []byte(html), 0o640); err != nil {
+		t.Fatalf("写手动导入备份: %v", err)
+	}
+	found := false
+	for _, b := range srv.syncBackups() {
+		if b.Name == manual {
+			found = true
+			if b.Kind != "server" || b.Device != "手动导入" || b.Links != 1 {
+				t.Fatalf("备份视图不符: %+v", b)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("手动导入备份未出现在服务器备份列表")
+	}
+
+	dl := httptest.NewRequest(http.MethodGet, "/backup/"+manual, nil)
+	dl.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, dl)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Example") {
+		t.Fatalf("手动导入备份下载失败: %d", rec.Code)
+	}
+}

@@ -22,8 +22,6 @@ import (
 func (s *Server) handleResetPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	data := newPageData("恢复出厂设置")
-	data.ShowBack = true
-	data.BackHref = "/settings"
 
 	st, err := s.store.CountAll(ctx)
 	if err != nil {

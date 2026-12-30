@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>{{.Title}} · 1bookmark</title>
+<title>{{if eq .Title "1bookmark"}}1bookmark{{else}}{{.Title}} · 1bookmark{{end}}</title>
 <link rel="icon" href="/static/logo.png">
 <link rel="stylesheet" href="/static/app.css">
 {{if .HasImage}}<link rel="preload" as="image" href="{{.BgImageURL}}">
@@ -18,10 +18,9 @@
 {{define "topbar"}}
 <header class="bar glass">
   <nav class="crumbs" aria-label="当前位置">
-    {{/* 品牌位就是导航本身：根层点回首页，子层级点等于「返回上一级」。
-         不再单放返回键 —— 顶栏左侧只留一条对齐线，logo 与首列书签图标同一条竖线。 */}}
-    <a class="brand" href="{{if .ShowBack}}{{.BackHref}}{{else}}/{{end}}"
-       aria-label="{{if .ShowBack}}返回上一级{{else}}1bookmark 首页{{end}}"{{if .ShowBack}} title="返回上一级"{{end}}>
+    {{/* 品牌位始终是「回首页」：不论当前在第几层或设置页，点 logo 都直接回根层；
+         逐级返回仍可用面包屑里的上层文件夹链接。 */}}
+    <a class="brand" href="/" aria-label="1bookmark 首页" title="1bookmark 首页">
       <img src="/static/logo.png" alt="1bookmark" width="256" height="256">
     </a>
     {{range .Crumbs}}<span class="sep">&#8250;</span><a href="/f/{{.UID}}">{{.Name}}</a>{{end}}

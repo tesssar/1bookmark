@@ -143,19 +143,8 @@ func (s *Server) renderManage(w http.ResponseWriter, r *http.Request, uid string
 	data.Manage = true
 	data.ManageParent = uid
 	data.CurrentUID = uid
-	// 返回键：在管理树里往上退一层；已经在管理树根层就退回图标墙。
-	//
-	// 之前根层的 BackHref 指向 /manage（它自己），点下去等于原地刷新，
-	// 看上去就是「编辑模式左上角的返回键没生效」。
-	data.BackHref = "/"
-	data.ShowBack = true
 	if len(crumbs) > 0 {
 		data.Title = "管理 · " + crumbs[len(crumbs)-1].Name
-		if len(crumbs) >= 2 {
-			data.BackHref = "/manage/f/" + crumbs[len(crumbs)-2].UID
-		} else {
-			data.BackHref = "/manage"
-		}
 	}
 	data.Crumbs = crumbsFrom(crumbs)
 	previews := s.folderPreviews(ctx, uid)

@@ -111,6 +111,9 @@ jobs:
                       raise SystemExit("Firefox 扩展缺少 browser_specific_settings.gecko.id")
                   if "data_collection_permissions" not in gecko:
                       raise SystemExit("Firefox 扩展缺少 browser_specific_settings.gecko.data_collection_permissions")
+                  name = meta.get("name", "")
+                  if "firefox" in name.lower() or "mozilla" in name.lower():
+                      raise SystemExit(f"Firefox 扩展名含 Mozilla/Firefox 商标，AMO 会拒收: {name}")
               files = [p for p in sorted(root.rglob("*")) if p.is_file()]
               if not files:
                   raise SystemExit(f"{root}: 没有找到扩展文件")

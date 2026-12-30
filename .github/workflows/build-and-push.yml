@@ -130,6 +130,7 @@ jobs:
       - name: 用 AMO 规则校验 Firefox 扩展包
         if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
         run: |
+          mkdir -p build/firefox
           unzip -q "extension-firefox-v${GITHUB_REF_NAME#v}.zip" -d build/firefox
           npx --yes web-ext@8 lint --source-dir build/firefox
 
